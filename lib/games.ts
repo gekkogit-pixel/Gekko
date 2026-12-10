@@ -26,6 +26,21 @@ export type Game = {
 
 export const GAMES: Game[] = [
   {
+    slug: "subestacao-zero",
+    title: "Subestação Zero",
+    description: "Sobreviva a dez ondas por setor, combine espuma e choque e restaure a rede no Solo ou em dupla no mesmo aparelho.",
+    howTo: "Mova com WASD, mire e atire com o mouse e use E para lançar espuma. No celular, use o direcional e os botões na tela.",
+    category: "Ação",
+    emoji: "⚡",
+    gradient: "linear-gradient(135deg,#345c4b,#33315a)",
+    kind: "proprio",
+    href: "/subestacao-zero",
+    hideRecord: true,
+    semMoedas: true,
+    scoreLabel: "",
+    coinsFor: () => 0,
+  },
+  {
     slug: "volta-rapida",
     title: "Volta Rápida",
     description: "Dispute três voltas no Circuito do Bosque contra a máquina ou com amigos.",

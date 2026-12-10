@@ -1,2 +1,129 @@
 <!doctype html>
-<html lang="pt-BR"><meta charset="utf-8"><title>Subestação Zero</title></html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#111817" />
+    <title>Subestação Zero · Arcade</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css?v=mira-mouse" />
+    <link rel="preload" as="image" href="turma-chibi.webp?v=1" />
+    <link rel="preload" as="image" href="poses-direcionais.webp" />
+    <link rel="preload" as="image" href="piso-esmaltado.webp" />
+    <link rel="preload" as="image" href="maquinas-esmaltadas.webp" />
+    <script defer src="balance.js?v=jornadas"></script>
+    <script defer src="equipment.js?v=uniformes"></script>
+    <script defer src="campaign.js?v=uniformes"></script>
+    <script defer src="hazards.js?v=trilhas"></script>
+    <script defer src="guardians.js?v=jornadas"></script>
+    <script defer src="bestiary.js?v=tesouro"></script>
+    <script defer src="guardian-art.js?v=impactos"></script>
+    <script defer src="station.js?v=campanha"></script>
+    <script defer src="transformador.js?v=impactos"></script>
+    <script defer src="wardrobe.js?v=forja"></script>
+    <script defer src="scene.js?v=mira-mouse"></script>
+    <script defer src="encounters.js?v=jornadas"></script>
+    <script defer src="game.js?v=mira-mouse"></script>
+  </head>
+  <body>
+    <main id="cabinet">
+      <header>
+        <a class="brand" href="/" aria-label="Voltar ao catálogo de jogos">
+          <i class="arcade-mark" aria-hidden="true">‹</i><span>JOGAÇO</span>
+        </a>
+        <div class="cameras" role="group" aria-label="Câmera da arena">
+          <button type="button" data-camera="superior" aria-pressed="false">
+            <i aria-hidden="true"></i>De cima
+          </button>
+          <button type="button" data-camera="isometrica" aria-pressed="true">
+            <i aria-hidden="true"></i>Isométrica
+          </button>
+        </div>
+        <div class="utility">
+          <button id="sound" aria-label="Desativar som" aria-pressed="true">
+            <span class="sound-icon">◖))</span><span class="full-label">Som ligado</span></button
+          ><button id="help" aria-label="Ver controles">
+            <b>?</b><span class="full-label">Controles</span></button
+          ><button id="pause" hidden aria-label="Pausar partida">Ⅱ</button>
+        </div>
+      </header>
+      <div class="bezel">
+        <div class="screen" id="screen">
+          <div id="view">
+            <canvas id="arena" aria-label="Arena isométrica da Subestação Zero" role="img"></canvas>
+          </div>
+          <div id="home">
+            <div class="intro">
+              <span class="kicker" aria-live="polite"><i></i> Sobrevivência arcade</span>
+              <h1>SUBESTAÇÃO<br /><strong>ZERO</strong></h1>
+              <p>
+                Sobreviva a dez ondas. Cada setor tem um minichefe na sexta e um guardião na décima.
+                Entre as ondas, aprimore a pistola ou equipe o emissor de choque para desbloquear a
+                descarga em cadeia.
+              </p>
+              <div class="mode" role="group" aria-label="Escolher jornada salva">
+                <button id="solo" aria-pressed="true">Solo</button
+                ><button id="duo" aria-pressed="false">Dupla local</button>
+              </div>
+              <button class="primary" id="start"><span class="play"></span> Iniciar partida</button>
+              <nav class="base-links" aria-label="Base da equipe">
+                <button id="map">Mapa de fases</button
+                ><button id="garage">Oficina · <b id="wallet">0</b> ouro</button>
+                <button id="inventory">Equipamentos</button>
+                <button id="bestiary">Bestiário</button>
+              </nav>
+            </div>
+          </div>
+          <div id="arenaLabel"><i></i> ARENA 01 <span>/</span> CÂMARA DE CONTENÇÃO</div>
+          <div id="liveHud" hidden>
+            <span id="wave"></span><span id="goldHud"></span><span id="remaining"></span>
+          </div>
+          <div id="bossHud" hidden>
+            <div><strong id="bossName">Dínamo</strong><span id="bossMove"></span></div>
+            <progress id="bossHp" value="1" max="1" aria-label="Integridade do chefe"></progress>
+            <span id="bossObjective" aria-live="polite"></span>
+          </div>
+          <output id="notice" aria-live="polite"></output>
+          <div class="touchpad" id="touch" hidden>
+            <div id="stick" aria-label="Direcional"><i></i></div>
+            <div class="actions">
+              <button id="spray">Espuma</button><button id="zap">Tiro</button>
+            </div>
+          </div>
+          <div id="overlay" hidden>
+            <section role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+              <span class="kicker" id="modalTag"></span>
+              <h2 id="modalTitle"></h2>
+              <div id="modalText"></div>
+              <div id="modalBtns"></div>
+            </section>
+          </div>
+        </div>
+        <div class="rail">
+          <span><i></i> <b id="systemText">SISTEMA PRONTO</b></span
+          ><span class="railbars" aria-hidden="true"></span>
+        </div>
+      </div>
+      <footer>
+        <div class="loadout">
+          <canvas id="gunIcon" width="156" height="110" aria-hidden="true"></canvas
+          ><span
+            ><small id="weaponLabel">ARMA INICIAL</small
+            ><strong id="weaponName">Pistola</strong></span
+          >
+        </div>
+        <div class="loadout" id="partnerLoadout" hidden>
+          <canvas id="partnerIcon" width="156" height="110" aria-hidden="true"></canvas>
+          <span><small>ARMA P2</small><strong id="partnerWeapon">Pistola</strong></span>
+        </div>
+        <div class="loadout">
+          <canvas id="foamIcon" width="156" height="110" aria-hidden="true"></canvas
+          ><span><small>FERRAMENTA</small><strong>Espuma condutora</strong></span>
+        </div>
+        <div class="status">
+          <small id="healthLabel">ONDAS</small><strong id="health">01 <em>/</em> 10</strong>
+        </div>
+      </footer>
+    </main>
+  </body>
+</html>

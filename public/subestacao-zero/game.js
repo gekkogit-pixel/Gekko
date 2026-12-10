@@ -1,0 +1,2421 @@
+'use strict';
+(() => {
+  const el = (id) => document.getElementById(id);
+  const touchDevice = matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  const keys = new Set(),
+    stick = { x: 0, y: 0, id: null };
+  const mouse = { x: 0, y: 0, active: false, held: false };
+  let state = 'home',
+    game = null,
+    duo = false,
+    sound = true,
+    audio,
+    ambience,
+    heldZap = false,
+    heldSpray = false;
+  let clock = 0,
+    last = 0,
+    noticeTime = 0,
+    helpReturn = 'home',
+    choiceIndex = 0,
+    focusReturn = null;
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v)),
+    distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const heartChance = 0.03,
+    crateChance = 0.02;
+  const aimHalfAngle = (18 * Math.PI) / 180;
+  const minAimCosine = Math.cos(aimHalfAngle);
+  const { waves, weapons, workshopOptions } = Balance;
+  const waveNumber = (n) => String(n).padStart(2, '0');
+  const totalLabel = waveNumber(waves.length);
+  function initAudio() {
+    if (!sound) return;
+    try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      if (!audio) {
+        audio = new Audio();
+        ambience = audio.createGain();
+        ambience.gain.value = 0;
+        ambience.connect(audio.destination);
+        for (const frequency of [53, 106.5]) {
+          const motor = audio.createOscillator();
+          motor.frequency.value = frequency;
+          motor.type = 'sine';
+          motor.connect(ambience);
+          motor.start();
+        }
+      }
+      if (audio.state === 'suspended') audio.resume().catch(() => {});
+    } catch {}
+  }
+  function tone(start, end, duration, type = 'sine', volume = 0.045) {
+    if (!sound || !audio || audio.state !== 'running') return;
+    const osc = audio.createOscillator(),
+      gain = audio.createGain(),
+      t = audio.currentTime;
+    osc.type = type;
+    osc.frequency.setValueAtTime(start, t);
+    osc.frequency.exponentialRampToValueAtTime(end, t + duration);
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    osc.connect(gain);
+    gain.connect(audio.destination);
+    osc.start(t);
+    osc.stop(t + duration + 0.01);
+  }
+  function machineVolume() {
+    if (ambience)
+      ambience.gain.setTargetAtTime(sound && state === 'play' ? 0.013 : 0, audio.currentTime, 0.12);
+  }
+  function clearInput() {
+    keys.clear();
+    mouse.active = mouse.held = false;
+    heldZap = false;
+    heldSpray = false;
+    stick.id = null;
+    stick.x = stick.y = 0;
+    el('stick').firstElementChild.style.transform = '';
+  }
+  function setState(next) {
+    state = next;
+    machineVolume();
+    document.body.dataset.state = next;
+    clearInput();
+    el('home').hidden = next !== 'home';
+    el('arenaLabel').hidden = next !== 'home';
+    el('liveHud').hidden = !game || next === 'home';
+    el('pause').hidden = next !== 'play';
+    el('touch').hidden = next !== 'play' || !touchDevice;
+    el('overlay').hidden = ['play', 'home'].includes(next);
+    for (const button of cameraButtons) button.disabled = !['play', 'home'].includes(next);
+    el('help').disabled = !['play', 'home', 'pause'].includes(next);
+    const labels = {
+      home: 'SISTEMA PRONTO',
+      play: 'CONTENÇÃO ATIVA',
+      upgrade: 'OFICINA DISPONÍVEL',
+      pause: 'SISTEMA EM PAUSA',
+      help: 'MANUAL DE OPERAÇÃO',
+      won: 'SETOR SEGURO',
+      lost: 'SINAL PERDIDO',
+      map: 'MAPA DA REDE',
+      sector: 'SELEÇÃO DE FASE',
+      garage: 'BASE DA EQUIPE',
+      inventory: 'EQUIPAMENTOS DA EQUIPE',
+      forge: 'FORJA DA EQUIPE',
+      bestiary: 'BESTIÁRIO DA EQUIPE',
+      specimen: 'FICHA DA CRIATURA',
+    };
+    const weapon = game?.players[0].weapon ?? (duel ? weapons.pistol3 : servicePistol());
+    el('systemText').textContent =
+      next === 'play'
+        ? duo
+          ? waveThreeTest && touchDevice && game.wave === 3
+            ? 'P1 · TIRO E ESPUMA   /   P2 · COBERTURA AUTOMÁTICA'
+            : 'P1 · WASD / MOUSE / E     P2 · SETAS / ENTER / SHIFT DIR.'
+          : touchDevice
+            ? weapon.kind === 'pistol'
+              ? 'ESPUMA RETARDA OS INFECTADOS'
+              : weapon.kind === 'shock'
+                ? 'CHOQUE · IMPACTO EM UM ALVO'
+                : 'ESPUMA CONDUZ A DESCARGA'
+            : 'WASD · MOVER    /    MOUSE · MIRAR E ATIRAR    /    E · ESPUMA'
+        : labels[next];
+    el('weaponName').textContent = weapon.name;
+    el('weaponLabel').textContent = next === 'home' ? 'ARMA INICIAL' : 'ARMA EQUIPADA';
+    el('zap').textContent = weapon.kind === 'pistol' ? 'Tiro' : 'Choque';
+    const partner = game?.players[1];
+    el('partnerLoadout').hidden = !partner;
+    Arena.weaponIcon(
+      weapon,
+      0,
+      game?.players[0].outfit?.weapon ?? Equipment.byId.get(Campaign.gear.equipped.weapon),
+    );
+    if (partner) {
+      el('weaponLabel').textContent = 'ARMA P1';
+      el('partnerWeapon').textContent = partner.weapon.name;
+      Arena.weaponIcon(partner.weapon, 1, partner.outfit?.weapon);
+    }
+    el('notice').textContent = '';
+    noticeTime = 0;
+    if (next === 'play') document.activeElement?.blur();
+    if (next === 'home') {
+      showSelected();
+      el('healthLabel').textContent = 'ONDAS';
+      el('health').innerHTML =
+        (duel === 'mini' ? '06' : duel === 'boss' ? '10' : waveThreeTest ? '03' : '01') +
+        ' <em>/</em> ' +
+        totalLabel;
+      el('start').focus({ preventScroll: true });
+    }
+    hud();
+  }
+  function announce(s, seconds = 1.7) {
+    el('notice').textContent = s;
+    noticeTime = seconds;
+  }
+  function hud() {
+    updateBossHud();
+    if (!game || state === 'home') return;
+    el('wave').textContent =
+      game.rules.name +
+      ' · F' +
+      waveNumber(game.sector + 1) +
+      ' · ONDA ' +
+      waveNumber(game.wave) +
+      ' / ' +
+      totalLabel;
+    el('goldHud').textContent = game.gold + ' ouro';
+    const remaining =
+      game.enemies.length +
+      game.pending +
+      Number(game.bossArrival === 'roller' || (game.bossRemaining && !game.bossArrival));
+    el('remaining').textContent = remaining + (remaining === 1 ? ' restante' : ' restantes');
+    el('healthLabel').textContent = 'INTEGRIDADE';
+    el('health').textContent = game.players
+      .map(
+        (p) =>
+          (duo ? 'P' + (p.index + 1) + ' ' : '') +
+          Balance.format(p.hp) +
+          '/' +
+          Balance.format(p.maxHp),
+      )
+      .join(' · ');
+  }
+  function dialog(tag, title, body, buttons) {
+    el('modalTag').textContent =
+      ['map', 'sector', 'garage', 'inventory', 'forge', 'bestiary', 'specimen', 'won', 'lost'].includes(state)
+        ? journeyLabel() + ' · ' + tag
+        : tag;
+    el('modalTitle').textContent = title;
+    el('modalText').replaceChildren();
+    for (const s of body) {
+      const p = document.createElement('p');
+      p.textContent = s;
+      el('modalText').append(p);
+    }
+    el('modalBtns').replaceChildren();
+    for (const [label, fn, detail, art] of buttons) {
+      const b = document.createElement('button'),
+        strong = document.createElement('strong');
+      strong.textContent = label;
+      if (art) {
+        const image = new Image();
+        image.src = 'equip-' + art + '.webp';
+        image.alt = '';
+        image.className = 'upgrade-art';
+        strong.prepend(image);
+      }
+      b.append(strong);
+      if (detail) {
+        const small = document.createElement('small');
+        small.textContent = detail;
+        b.append(small);
+      }
+      b.onclick = fn;
+      b.disabled = !fn;
+      el('modalBtns').append(b);
+    }
+    el('modalBtns').querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+    el('overlay').querySelector('section').scrollTop = 0;
+  }
+  const cameraButtons = [...document.querySelectorAll('[data-camera]')];
+  const params = new URLSearchParams(window.location.search);
+  const modes = Balance.difficulties;
+  const modeKeys = Object.keys(modes);
+  const requestedMode = params.get('dificuldade');
+  let difficulty = Object.hasOwn(modes, requestedMode) ? requestedMode : 'facil';
+  let mapProgress = '';
+  const progressStamp = () => modeKeys.map((key) => Campaign.cleared(key)).join('/');
+  const initialView = params.get('vista');
+  let waveThreeTest = params.get('teste') === 'onda3';
+  const trialParam = Number(params.get('treino'));
+  let training =
+    waveThreeTest ||
+    (Number.isInteger(trialParam) && trialParam >= 1 && trialParam <= Campaign.sectors.length);
+  let selected = training && !waveThreeTest ? trialParam - 1 : 0;
+  let duel =
+    training && !waveThreeTest && ['mini', 'boss'].includes(params.get('duelo'))
+      ? params.get('duelo')
+      : null;
+  let rarePractice = training && !duel && params.get('teste') === 'raro';
+  let ready = false;
+  const journeyLabel = () => (duo ? 'Jornada Dupla' : 'Jornada Solo');
+  function showSelected() {
+    const sector = Campaign.sectors[selected];
+    Arena.setSector(selected);
+    el('arenaLabel').textContent =
+      'FASE ' + waveNumber(selected + 1) + ' / ' + sector.name.toUpperCase();
+    el('arena').setAttribute(
+      'aria-label',
+      sector.name + (view === 'superior' ? ' · vista de cima' : ' · vista isométrica'),
+    );
+    if (waveThreeTest) {
+      el('health').firstChild.textContent = '03 ';
+      document.querySelector('#home .kicker').textContent = journeyLabel() + ' · Teste da onda 03';
+      document.querySelector('#home p').textContent =
+        'Procure o lenço vermelho da Lebre no meio da horda. P1 usa pistola e espuma.' +
+        (duo ? ' P2 usa arco em cadeia.' : '') +
+        (duo && touchDevice ? ' Neste teste, P2 dispara sozinho durante a terceira onda.' : '');
+      el('start').lastChild.textContent = ' Testar onda 3';
+      return;
+    }
+    document.querySelector('#home .kicker').textContent =
+      (training ? 'Treino' : journeyLabel()) +
+      ' · ' +
+      modes[difficulty].name +
+      ' · Fase ' +
+      waveNumber(selected + 1) +
+      ' / 10';
+    document.querySelector('#home p').textContent = selected
+      ? sector.name + '. ' + sector.hint
+      : duo
+        ? 'Cubram os dois portões. A dupla enfrenta hordas maiores e divide o ouro, os equipamentos e as melhorias desta jornada.'
+        : 'Restaure os dez setores e invista o ouro na oficina. Suas fases, melhorias e equipamentos ficam salvos na jornada Solo.';
+    if (rarePractice)
+      document.querySelector('#home p').textContent =
+        'Treino de caça · ' +
+        RareCreatures.species[selected].name +
+        ' entra na primeira onda. Use espuma para retardar a fuga. As recompensas ficam no treino.';
+    if (duel)
+      document.querySelector('#home p').textContent =
+        Guardians.title(selected, duel === 'boss') +
+        ' · ' +
+        Guardians.briefing(selected, duel === 'boss') +
+        ' Duelo de treino com pistola III e espuma.';
+    el('start').lastChild.textContent = duel
+      ? ' Iniciar duelo'
+      : rarePractice
+        ? ' Treinar caça ao raro'
+        : training
+          ? ' Treinar nesta fase'
+          : ' Jogar fase ' + waveNumber(selected + 1);
+  }
+  function chooseSector(index, trial, encounter = null, openMap = false) {
+    if (!trial && index > Campaign.cleared(difficulty)) return;
+    selected = index;
+    training = trial;
+    rarePractice = trial && encounter === 'raro';
+    duel = trial && !rarePractice ? encounter : null;
+    waveThreeTest = false;
+    const url = new URL(location.href);
+    url.searchParams.set('dificuldade', difficulty);
+    url.searchParams.delete('teste');
+    if (rarePractice) url.searchParams.set('teste', 'raro');
+    if (openMap) url.searchParams.set('base', 'mapa');
+    else url.searchParams.delete('base');
+    if (trial) url.searchParams.set('treino', String(index + 1));
+    else url.searchParams.delete('treino');
+    if (duel) url.searchParams.set('duelo', duel);
+    else url.searchParams.delete('duelo');
+    if (location.protocol !== 'file:') history.replaceState(history.state, '', url);
+    if (openMap) mapRoom(true);
+    else home();
+  }
+  function changeDifficulty(key) {
+    difficulty = key;
+    Campaign.selectDifficulty(key);
+    chooseSector(Math.min(Campaign.sectors.length - 1, Campaign.cleared(key)), false, null, true);
+  }
+  function mapRoom(focusMode = false) {
+    game = null;
+    setState('map');
+    const cleared = Campaign.cleared(difficulty);
+    mapProgress = progressStamp();
+    const mode = modes[difficulty];
+    const { flankFrom } = Balance.combatRules(mode, duo);
+    const extraPercent = (value) => '+' + Math.round((value - 1) * 100) + '%';
+    dialog(
+      mode.name + ' · ' + cleared + ' / 10 restauradas',
+      'Mapa da rede',
+      [
+        difficulty === 'facil'
+          ? 'Ritmo original da campanha.'
+          : extraPercent(mode.horde) +
+            ' de infectados · ' +
+            extraPercent(mode.bossHealth) +
+            ' de vida e ' +
+            extraPercent(mode.bossGold) +
+            ' de ouro nos chefes.',
+        ...(flankFrom
+          ? ['Entradas por portões opostos a partir da onda ' + flankFrom + '.']
+          : []),
+      ],
+      [
+        ...Campaign.sectors.map((s) => [
+          waveNumber(s.index + 1) + ' · ' + s.name,
+          () => sectorRoom(s.index),
+          s.index < cleared
+            ? 'Restaurada'
+            : s.index === cleared
+              ? 'Disponível'
+              : 'Treino disponível',
+        ]),
+        ['Voltar', home],
+      ],
+    );
+    const selector = document.createElement('div');
+    selector.className = 'difficulty-picker';
+    selector.setAttribute('role', 'group');
+    selector.setAttribute('aria-label', 'Dificuldade da campanha');
+    for (const key of modeKeys) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.difficulty = key;
+      button.setAttribute('aria-pressed', String(key === difficulty));
+      const name = document.createElement('strong');
+      name.textContent = modes[key].name;
+      const score = document.createElement('small');
+      score.textContent = Campaign.cleared(key) + '/10';
+      button.append(name, score);
+      button.onclick = () => {
+        if (difficulty !== key) {
+          changeDifficulty(key);
+        }
+      };
+      selector.append(button);
+    }
+    el('modalText').prepend(selector);
+    if (focusMode === true)
+      selector.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+    Campaign.sectors.forEach((s, i) => {
+      const b = el('modalBtns').children[i];
+      b.classList.add('sector-entry');
+      b.style.setProperty('--sector-color', s.light);
+      b.prepend(sectorIcon(i));
+      if (i === selected) b.setAttribute('aria-current', 'true');
+    });
+  }
+  function sectorIcon(index) {
+    const icon = document.createElement('span');
+    icon.className = 'sector-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    if (index) {
+      icon.style.backgroundPosition =
+        ((index - 1) % 3) * 50 + '% ' + Math.floor((index - 1) / 3) * 50 + '%';
+    } else icon.classList.add('station-icon');
+    return icon;
+  }
+  function sectorRoom(index) {
+    const s = Campaign.sectors[index],
+      unlocked = index <= Campaign.cleared(difficulty);
+    setState('sector');
+    Arena.setSector(index);
+    dialog(
+      modes[difficulty].name + ' · Fase ' + waveNumber(index + 1) + ' / 10',
+      s.name,
+      [
+        s.hint,
+        unlocked
+          ? 'Dez ondas. Recolha ouro e derrote o guardião para restaurar o setor.'
+          : 'Restaure a fase anterior para liberar a campanha aqui.',
+      ],
+      [
+        ...(unlocked ? [['Selecionar fase', () => chooseSector(index, false)]] : []),
+        [
+          'Treinar nesta fase',
+          () => chooseSector(index, true),
+          'O treino permite experimentar o setor. As recompensas ficam só na tentativa.',
+        ],
+        [
+          'Treinar contra ' + Guardians.title(index, false),
+          () => chooseSector(index, true, 'mini'),
+          'Minichefe · onda 06',
+        ],
+        [
+          'Treinar contra ' + Guardians.title(index, true),
+          () => chooseSector(index, true, 'boss'),
+          'Chefe · onda 10',
+        ],
+        ['Mapa de fases', mapRoom],
+      ],
+    );
+    el('modalTitle').prepend(sectorIcon(index));
+    const buttons = el('modalBtns').children;
+    for (const major of [false, true]) {
+      const button = buttons[buttons.length - (major ? 2 : 3)];
+      const icon = sectorIcon(index);
+      icon.classList.remove('station-icon');
+      icon.classList.add(major ? 'guardian-icon' : 'sentinel-icon');
+      if (!index) icon.classList.add('substation-duel');
+      button.classList.add('duel-choice');
+      button.prepend(icon);
+    }
+  }
+  let purchasing = false;
+  function garage() {
+    game = null;
+    setState('garage');
+    const profile = Campaign.profile;
+    dialog(
+      'Oficina da equipe · ' + profile.gold + ' ouro',
+      'Melhorias permanentes',
+      [
+        duo
+          ? 'As compras desta jornada melhoram P1 e P2 a partir da próxima tentativa.'
+          : 'As compras desta jornada melhoram seu personagem a partir da próxima tentativa.',
+        Campaign.persistent
+          ? 'Progresso salvo neste navegador.'
+          : 'Armazenamento indisponível. O progresso vale nesta sessão.',
+      ],
+      [
+        ...Object.entries(Campaign.upgrades).map(([key, u]) => {
+          const n = profile.levels[key],
+            price = Campaign.cost(key, n);
+          return [
+            u.name + ' · ' + n + '/' + u.cap,
+            n < u.cap && profile.gold >= price
+              ? async () => {
+                  if (purchasing || state !== 'garage') return;
+                  purchasing = true;
+                  try {
+                    await Campaign.buy(key);
+                  } finally {
+                    purchasing = false;
+                  }
+                  if (state === 'garage') garage();
+                }
+              : null,
+            n === u.cap
+              ? '+' + Balance.format(u.values[n]) + u.unit + ' · Máximo'
+              : '+' +
+                Balance.format(u.values[n]) +
+                ' → +' +
+                Balance.format(u.values[n + 1]) +
+                u.unit +
+                ' · ' +
+                price +
+                ' ouro',
+          ];
+        }),
+        ['Mapa de fases', mapRoom],
+        ['Voltar', home],
+      ],
+    );
+  }
+  function servicePistol(player = 0) {
+    const item = Equipment.byId.get(Equipment.loadout(Campaign.gear, player).weapon);
+    return item ? { ...weapons.pistol, name: item.name } : weapons.pistol;
+  }
+  let gearSlot = null,
+    gearPlayer = 0;
+  let fittingId = null,
+    fittingBack = false,
+    paintFitting = null,
+    forgeBase = null,
+    forging = false;
+  window.addEventListener('uniformart', () => {
+    if (state === 'inventory') paintFitting?.();
+  });
+  function playerSelector(redraw) {
+    if (!duo) return;
+    const group = document.createElement('div');
+    group.className = 'gear-players';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Escolher jogador');
+    for (const index of [0, 1]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.player = index;
+      button.textContent = 'P' + (index + 1);
+      button.setAttribute('aria-pressed', String(index === gearPlayer));
+      button.onclick = () => {
+        if (index === gearPlayer) return;
+        gearPlayer = index;
+        fittingId = null;
+        redraw();
+        el('modalText').querySelector('[data-player="' + index + '"]').focus({ preventScroll: true });
+      };
+      group.append(button);
+    }
+    el('modalText').prepend(group);
+  }
+  function fitting(slot, bag) {
+    const box = document.createElement('div');
+    box.className = 'fitting';
+    const portrait = document.createElement('canvas');
+    portrait.width = 420;
+    portrait.height = 155;
+    portrait.setAttribute('role', 'img');
+    box.append(portrait);
+    const controls = document.createElement('div');
+    controls.className = 'fitting-controls';
+    const select = document.createElement('select');
+    if (slot) {
+      select.setAttribute('aria-label', 'Experimentar no personagem');
+      select.add(new Option('Sem peça neste espaço', ''));
+      for (const item of Equipment.byId.values())
+        if (item.slot === slot) select.add(new Option(Equipment.label(item), item.id));
+      select.value = fittingId ?? Equipment.loadout(bag, gearPlayer)[slot] ?? '';
+      const label = document.createElement('label');
+      label.textContent = 'Experimentar';
+      label.append(select);
+      controls.append(label);
+      select.onchange = () => {
+        fittingId = select.value;
+        paintFitting();
+      };
+    }
+    const turn = document.createElement('button');
+    turn.type = 'button';
+    controls.append(turn);
+    const paint = () => {
+      const outfits = teamOutfits(bag);
+      if (slot) {
+        if (select.value) outfits[gearPlayer][slot] = Equipment.byId.get(select.value);
+        else delete outfits[gearPlayer][slot];
+      }
+      Arena.previewGear(portrait, outfits, fittingBack);
+      portrait.setAttribute(
+        'aria-label',
+        outfits.map((outfit, i) => {
+          const pieces = Object.values(outfit).map((o) => o.name).join(', ');
+          return 'P' + (i + 1) + (fittingBack ? ' de costas · ' : ' de frente · ') +
+            (pieces || 'uniforme inicial');
+        }).join('. '),
+      );
+      turn.textContent = fittingBack ? 'Ver de frente' : 'Ver de costas';
+    };
+    turn.onclick = () => {
+      fittingBack = !fittingBack;
+      paint();
+    };
+    paintFitting = paint;
+    paint();
+    box.append(controls);
+    el('modalText').append(box);
+  }
+  function forge(id = null, message = '') {
+    game = null;
+    forgeBase = id;
+    setState('forge');
+    const bag = Campaign.gear;
+    const base = Equipment.byId.get(id);
+    const plan = Equipment.recipe(bag, id, gearPlayer);
+    const rows = [];
+    if (!plan) {
+      forgeBase = null;
+      const choices = Object.keys(bag.owned)
+        .map((key) => Equipment.byId.get(key))
+        .filter((i) => Equipment.nextId(i));
+      for (const item of choices) {
+        const recipe = Equipment.recipe(bag, item.id, gearPlayer);
+        rows.push([
+          Equipment.label(item),
+          recipe ? () => forge(item.id) : null,
+          recipe
+            ? 'Disponíveis para fusão · ' + (10 - recipe.remaining) + '/10'
+            : 'Em uso por P' + (2 - gearPlayer),
+        ]);
+      }
+      rows.push(['Voltar aos equipamentos', () => inventory()]);
+      dialog(
+        'Equipamentos da equipe',
+        'Forja',
+        [
+          ...(message ? [message] : []),
+          choices.length
+            ? 'Escolha o modelo que quer evoluir. Você pode combinar peças diferentes da mesma raridade.'
+            : 'Recolha peças nas caixinhas ou nos raros para começar uma fusão.',
+          Equipment.tiers.map((t) => t.name).join(' → '),
+          'Os bichinhos das fases 4, 6, 8 e 10 passam a deixar Super raro, Épico, Lendário e Mítico, respectivamente. O Único vem da fusão.',
+        ],
+        rows,
+      );
+      playerSelector(() => forge());
+      return;
+    }
+    const result = Equipment.byId.get(Equipment.nextId(base));
+    const active = Equipment.loadout(bag, gearPlayer)[base.slot] === id;
+    let submit;
+    async function confirm() {
+      if (forging || submit.disabled) return;
+      forging = true;
+      submit.disabled = true;
+      try {
+        const ok = await Campaign.fuse({ ...plan, costs: { ...plan.costs } });
+        if (state === 'forge' && forgeBase === id)
+          forge(
+            null,
+            ok
+              ? 'Fusão concluída · ' + Equipment.label(result)
+              : 'Os materiais disponíveis mudaram. Confira a receita novamente.',
+          );
+      } finally {
+        forging = false;
+      }
+    }
+    dialog(
+      'Forja · ' + Equipment.tiers[base.tier].name,
+      'Fundir ' + base.name,
+      [
+        'Resultado · ' + Equipment.label(result),
+        result.detail,
+        ...(active ? [duo ? 'P' + (gearPlayer + 1) + ' vai vestir a peça promovida.' : 'A peça promovida será equipada automaticamente.'] : []),
+      ],
+      [
+        ['Fundir 10 peças', confirm],
+        ['Voltar à forja', () => forge()],
+      ],
+    );
+    submit = el('modalBtns').firstElementChild;
+    const fields = document.createElement('fieldset');
+    fields.className = 'forge-costs';
+    const legend = document.createElement('legend');
+    legend.textContent = 'Materiais consumidos';
+    fields.append(legend);
+    const counts = document.createElement('output');
+    function tally() {
+      const n = Object.values(plan.costs).reduce((a, b) => a + b, 0);
+      const valid = [...fields.querySelectorAll('input')].every((input) => input.validity.valid);
+      counts.textContent = n + ' / 10 selecionados';
+      submit.disabled = n !== 10 || !valid;
+    }
+    for (const item of [
+      base,
+      ...[...Equipment.byId.values()].filter((item) => item.id !== id && item.tier === base.tier),
+    ]) {
+      const max = Equipment.available(bag, item, id, gearPlayer);
+      if (max < 1) continue;
+      const label = document.createElement('label');
+      label.textContent = item.name + ' · ' + max + ' disponíveis';
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.inputMode = 'numeric';
+      input.min = item.id === id ? '1' : '0';
+      input.max = String(Math.min(10, max));
+      input.step = '1';
+      input.required = true;
+      input.value = String(plan.costs[item.id] || 0);
+      input.oninput = () => {
+        if (input.valueAsNumber > 0) plan.costs[item.id] = input.valueAsNumber;
+        else delete plan.costs[item.id];
+        tally();
+      };
+      label.append(input);
+      fields.append(label);
+    }
+    fields.append(counts);
+    el('modalText').append(fields);
+    tally();
+  }
+  function inventory(slot = null, focus = null) {
+    game = null;
+    if (gearSlot !== slot) fittingId = null;
+    gearSlot = slot;
+    setState('inventory');
+    const bag = Campaign.gear;
+    const worn = Equipment.loadout(bag, gearPlayer);
+    const other = Equipment.loadout(bag, 1 - gearPlayer);
+    const entries = slot
+      ? [...Equipment.byId.values()].filter(
+          (item) => item.slot === slot && (item.model === item.id || bag.owned[item.id]),
+        )
+      : Object.keys(Equipment.slots).map((key) => ({ slot: key, id: worn[key] }));
+    const rows = [];
+    if (slot) {
+      for (const item of entries) {
+        const n = bag.owned[item.id] || 0;
+        const active = worn[slot] === item.id;
+        const transfer = other?.[slot] === item.id && n === 1;
+        rows.push([
+          item.name,
+          n && !active
+            ? () => {
+                fittingId = item.id;
+                return Campaign.equip(slot, item.id, gearPlayer, transfer);
+              }
+            : null,
+          (active
+            ? 'Equipado'
+            : transfer
+              ? 'Transferir de P' + (2 - gearPlayer) + ' para P' + (gearPlayer + 1)
+              : n
+                ? 'Equipar'
+                : item.rare
+                  ? 'Encontre em um raro'
+                  : 'Encontre em uma caixinha') +
+            ' · ' +
+            Equipment.tiers[item.tier].name +
+            ' · ' +
+            item.detail +
+            (n > 1 ? ' · ' + n + ' cópias' : ''),
+        ]);
+      }
+      if (worn[slot])
+        rows.push([
+          'Desequipar',
+          () => {
+            fittingId = '';
+            return Campaign.equip(slot, null, gearPlayer);
+          },
+        ]);
+      rows.push(['Voltar aos equipamentos', () => inventory(null, slot)]);
+    } else {
+      for (const [key, label] of Object.entries(Equipment.slots)) {
+        const item = Equipment.byId.get(worn[key]);
+        const count = new Set(
+          Object.keys(bag.owned)
+            .map((id) => Equipment.byId.get(id))
+            .filter((i) => i.slot === key)
+            .map((i) => i.model),
+        ).size;
+        rows.push([
+          label,
+          () => inventory(key),
+          (item ? Equipment.label(item) : 'Sem equipamento') + ' · ' + count + '/2 modelos',
+        ]);
+      }
+      rows.push(
+        ['Forja', () => forge(), '10 peças da mesma raridade → 1 do próximo nível'],
+        ['Voltar à base', home],
+      );
+    }
+    dialog(
+      duo ? 'Equipamento de P' + (gearPlayer + 1) : (slot ? 'Equipamentos da equipe' : 'Base da equipe'),
+      slot ? Equipment.slots[slot] : 'Equipamentos',
+      slot
+        ? []
+        : [
+            duo
+              ? 'Escolha quem vai usar cada peça. Para os dois usarem a mesma, a equipe precisa de duas cópias.'
+              : 'Escolha uma peça por espaço para a próxima partida. Caixinhas roxas e bichinhos raros deixam equipamentos.',
+          ],
+      rows,
+    );
+    const buttons = el('modalBtns').children;
+    playerSelector(() => inventory(slot));
+    fitting(slot, bag);
+    entries.forEach((entry, i) => {
+      const button = buttons[i];
+      button.classList.add('gear-card');
+      const item = Equipment.byId.get(entry.id);
+      button.prepend(Equipment.icon(entry.slot, Boolean(item?.rare)));
+      if (item) button.style.setProperty('--tier-color', Equipment.tiers[item.tier].color);
+      if (item && worn[entry.slot] === item.id) button.classList.add('equipped');
+      if (slot && !bag.owned[entry.id]) button.classList.add('undiscovered');
+      if (entry.slot === focus) button.focus({ preventScroll: true });
+    });
+  }
+  let bookCategory = 'horde',
+    activeEntry = null;
+  function journalCounts() {
+    const counts = Campaign.kills;
+    if (state === 'specimen' && activeEntry) {
+      const n = counts[activeEntry.id] || 0;
+      el('specimenCount').textContent = n + (n === 1 ? ' abate' : ' abates') + ' na campanha';
+      el('specimenNote').textContent = n
+        ? activeEntry.note
+        : 'Derrote esta criatura na campanha para revelar as notas de campo.';
+      el('specimenArt').classList.toggle('undiscovered', !n);
+    } else if (state === 'bestiary') {
+      const found = Bestiary.entries.filter((s) => counts[s.id]).length;
+      el('modalTag').textContent =
+        journeyLabel() + ' · ' + found + ' / ' + Bestiary.entries.length + ' espécies';
+      for (const b of el('modalBtns').querySelectorAll('[data-species]')) {
+        const n = counts[b.dataset.species] || 0;
+        b.classList.toggle('undiscovered', !n);
+        b.querySelector('small').textContent = n
+          ? n + (n === 1 ? ' abate' : ' abates')
+          : 'Sem abates';
+      }
+    }
+  }
+  function specimenRoom(entry) {
+    activeEntry = entry;
+    setState('specimen');
+    const notes = [entry.habitat];
+    if (entry.reward)
+      notes.push(
+        'Recompensa · ' +
+          entry.reward +
+          ' de ouro em moedas e um equipamento de raridade ' +
+          Equipment.tiers[Equipment.rareTiers[Number(entry.id.slice(5))]].name +
+          '.',
+      );
+    dialog(Bestiary.categories[entry.group], entry.name, notes, [
+      ...(entry.group === 'rare'
+        ? [['Treinar caça ao raro', () => chooseSector(Number(entry.id.slice(5)), true, 'raro')]]
+        : []),
+      ['Voltar ao bestiário', () => bookRoom(bookCategory, entry.id)],
+    ]);
+    const art = Bestiary.portrait(entry);
+    art.id = 'specimenArt';
+    el('modalTitle').prepend(art);
+    for (const id of ['specimenCount', 'specimenNote']) {
+      const line = document.createElement('p');
+      line.id = id;
+      el('modalText').append(line);
+    }
+    journalCounts();
+  }
+  function bookRoom(group = 'horde', focusId = null) {
+    game = null;
+    activeEntry = null;
+    bookCategory = group;
+    setState('bestiary');
+    const entries = Bestiary.entries.filter((s) => s.group === group);
+    dialog(
+      'Coleção da equipe',
+      'Bestiário',
+      [
+        group === 'rare'
+          ? 'Cada tentativa tem ' +
+            Math.round(RareCreatures.chance * 100) +
+            '% de chance de receber um raro. Ele cruza a arena uma vez. Intercepte-o antes que alcance o outro portão.'
+          : 'O primeiro abate na campanha revela o retrato e as notas de cada espécie.',
+      ],
+      [
+        ...entries.map((s) => [s.name, () => specimenRoom(s), 'Sem abates']),
+        ['Voltar à base', home],
+      ],
+    );
+    const filters = document.createElement('div');
+    filters.className = 'book-filters';
+    filters.setAttribute('role', 'group');
+    filters.setAttribute('aria-label', 'Tipo de criatura');
+    for (const [id, label] of Object.entries(Bestiary.categories)) {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.textContent = label;
+      tab.setAttribute('aria-pressed', String(id === group));
+      tab.onclick = () => bookRoom(id, 'filter');
+      filters.append(tab);
+    }
+    el('modalText').append(filters);
+    const buttons = el('modalBtns').children;
+    entries.forEach((s, i) => {
+      const b = buttons[i];
+      b.classList.add('book-entry');
+      b.dataset.species = s.id;
+      b.prepend(Bestiary.portrait(s));
+    });
+    journalCounts();
+    if (focusId === 'filter') filters.querySelector('[aria-pressed="true"]').focus();
+    else if (focusId)
+      el('modalBtns')
+        .querySelector('[data-species="' + focusId + '"]')
+        ?.focus();
+    else filters.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+  }
+  el('bestiary').onclick = () => bookRoom();
+  window.addEventListener('bestiarychange', journalCounts);
+  el('map').onclick = mapRoom;
+  el('garage').onclick = garage;
+  el('inventory').onclick = () => inventory();
+  function teamOutfits(bag) {
+    return (duo ? [0, 1] : [0]).map((i) => Equipment.outfit(Equipment.loadout(bag, i)));
+  }
+  window.addEventListener('equipmentchange', () => {
+    Arena.setUniform(teamOutfits(Campaign.gear));
+    if (state === 'inventory') inventory(gearSlot);
+    if (state === 'forge' && !forgeBase && !forging) forge();
+    if (state === 'home' && !duel && !waveThreeTest) {
+      const pistol = servicePistol();
+      el('weaponName').textContent = pistol.name;
+      Arena.weaponIcon(pistol, 0, Equipment.byId.get(Campaign.gear.equipped.weapon));
+    }
+  });
+  window.addEventListener('campaignprofile', () => {
+    el('wallet').textContent = Campaign.profile.gold;
+    if (state === 'garage' && !purchasing) garage();
+    if (state === 'map' && progressStamp() !== mapProgress) mapRoom();
+  });
+  window.addEventListener('campaignpaths', () => {
+    if (state === 'map' && progressStamp() !== mapProgress) mapRoom();
+  });
+  const homeActions = ['start', 'map', 'garage', 'inventory', 'bestiary'];
+  function initialJourney() {
+    const requested = params.get('jornada');
+    if (requested === 'solo' || requested === 'dupla') return requested;
+    if (waveThreeTest) return 'dupla';
+    try {
+      return localStorage.getItem('subestacao-zero:jornada') === 'dupla' ? 'dupla' : 'solo';
+    } catch {
+      return 'solo';
+    }
+  }
+  async function selectJourney(slot, initial = false) {
+    if (!initial && (state !== 'home' || (slot === 'dupla') === duo)) return;
+    duo = slot === 'dupla';
+    gearPlayer = 0;
+    fittingId = null;
+    ready = false;
+    el('solo').setAttribute('aria-pressed', String(!duo));
+    el('duo').setAttribute('aria-pressed', String(duo));
+    for (const id of homeActions) el(id).disabled = true;
+    const load = Campaign.useJourney(slot);
+    await load;
+    if (load !== Campaign.ready) return;
+    if (initial && Object.hasOwn(modes, requestedMode)) difficulty = requestedMode;
+    else if (initial || !training) difficulty = Campaign.selectedDifficulty;
+    if (!training && difficulty !== Campaign.selectedDifficulty) Campaign.selectDifficulty(difficulty);
+    if (!training) selected = Math.min(Campaign.sectors.length - 1, Campaign.cleared(difficulty));
+    const url = new URL(location.href);
+    url.searchParams.set('jornada', slot);
+    if (!initial) {
+      url.searchParams.delete('base');
+      url.searchParams.delete('espaco');
+      url.searchParams.set('dificuldade', difficulty);
+    }
+    if (location.protocol !== 'file:') history.replaceState(history.state, '', url);
+    if (!training) {
+      try {
+        localStorage.setItem('subestacao-zero:jornada', slot);
+      } catch {}
+    }
+    ready = true;
+    for (const id of homeActions) el(id).disabled = false;
+    showSelected();
+    if (!initial) return;
+    if (params.get('base') === 'mapa') mapRoom();
+    else if (params.get('base') === 'bestiario') bookRoom();
+    else if (params.get('base') === 'oficina') garage();
+    else if (params.get('base') === 'equipamentos') {
+      const slot = params.get('espaco');
+      inventory(Object.hasOwn(Equipment.slots, slot) ? slot : null);
+    } else if (params.get('base') === 'forja') forge();
+  }
+  el('solo').onclick = () => selectJourney('solo');
+  el('duo').onclick = () => selectJourney('dupla');
+  selectJourney(initialJourney(), true);
+  window.addEventListener('focus', () => {
+    if (
+      ready &&
+      ['home', 'map', 'garage', 'inventory', 'forge', 'bestiary', 'specimen'].includes(state)
+    )
+      Campaign.refresh();
+  });
+  let view = initialView === 'superior' ? 'superior' : 'isometrica';
+  function selectCamera(name, updateUrl = true) {
+    view = name;
+    Arena.setCamera(view);
+    for (const button of cameraButtons)
+      button.setAttribute('aria-pressed', String(button.dataset.camera === view));
+    el('arena').setAttribute(
+      'aria-label',
+      Campaign.sectors[selected].name +
+        (view === 'superior' ? ' · vista de cima' : ' · vista isométrica'),
+    );
+    if (updateUrl && location.protocol !== 'file:') {
+      const url = new URL(location.href);
+      url.searchParams.set('vista', view);
+      history.replaceState(history.state, '', url);
+    }
+    Arena.render(game, clock);
+  }
+  for (const button of cameraButtons) button.onclick = () => selectCamera(button.dataset.camera);
+  selectCamera(view, false);
+  function start() {
+    if (!ready || (!training && selected > Campaign.cleared(difficulty))) return;
+    initAudio();
+    const stats = Balance.stats(Campaign.profile.levels);
+    const integrity = stats.maxIntegrity;
+    Arena.setSector(selected);
+    game = {
+      sector: selected,
+      difficulty,
+      rules: Balance.combatRules(modes[difficulty], duo),
+      training,
+      duel,
+      rareWave: rarePractice ? 1 : duel || waveThreeTest ? 0 : RareCreatures.rollWave(),
+      pendingKills: null,
+      gold: 0,
+      traps: [],
+      ...stats,
+      players: [],
+      enemies: [],
+      pools: [],
+      drops: [],
+      items: {},
+      arcs: [],
+      wave: duel === 'mini' ? 5 : duel === 'boss' ? 9 : waveThreeTest ? 2 : 0,
+      pending: 0,
+      spawnIn: 0,
+      kills: 0,
+      chains: 0,
+      bursts: [],
+      jumps: [],
+      overloads: [],
+      boss: null,
+      mini: null,
+      bossArrival: null,
+      bossRemaining: false,
+      gates: [],
+      lastGates: [],
+    };
+    for (let i = 0; i < (duo ? 2 : 1); i++) {
+      const kit = Equipment.bonuses(Campaign.gear, i);
+      game.players.push({
+        index: i,
+        outfit: Equipment.outfit(Equipment.loadout(Campaign.gear, i)),
+        kit,
+        x: 8 + i * (waveThreeTest ? 2.5 : 1.2),
+        y: 6.5,
+        hp: integrity,
+        maxHp: integrity,
+        segmentChangedAt: Array(Math.ceil(integrity)).fill(-Infinity),
+        segmentHealed: Array(Math.ceil(integrity)).fill(false),
+        shot: 0,
+        spray: 0,
+        safe: 0,
+        firstShield: kit.shield,
+        hit: 0,
+        headingX: waveThreeTest && i === 0 ? -1 : 1,
+        headingY: waveThreeTest && i === 1 ? 1 : -1,
+        walkBlend: 0,
+        weapon: duel
+          ? weapons.pistol3
+          : waveThreeTest
+            ? i
+              ? weapons.chain
+              : weapons.pistol2
+            : servicePistol(i),
+        intervalScale: 1,
+        emitterLevel: 0,
+        power: 0,
+        pistolPower: 0,
+        recoil: 0,
+        gait: 0,
+        radius: 2.65,
+        jump: 3.6,
+      });
+    }
+    nextWave();
+    if (waveThreeTest) {
+      // Stage two real wave-three packs for the camera comparison. Both count towards the wave.
+      for (let group = 0; group < 2; group++) {
+        const first = game.enemies.length;
+        spawn();
+        for (let i = first; i < game.enemies.length; i++) {
+          const slot = i - first;
+          const e = game.enemies[i];
+          e.x = (group ? 12.4 : 4.1) + (slot % 3) * 0.71;
+          e.y = (group ? 8.8 : 3.5) + Math.floor(slot / 3) * 0.73 + (slot % 2) * 0.24;
+        }
+      }
+      game.lastGates = [];
+      game.doorAge = 1;
+    }
+  }
+  function nextWave() {
+    game.wave++;
+    game.bossRemaining = game.wave === waves.length;
+    game.pending = Balance.waveCount(waves[game.wave - 1], game.sector, duo, game.rules);
+    game.spawnIn = 1.05;
+    game.overloads.length = 0;
+    game.overloadIn = 4.1;
+    game.overloadCount = 0;
+    game.traps.length = 0;
+    game.trapIn = game.wave === 1 ? 4.2 : 3.2;
+    game.trapTurn = game.wave - 1;
+
+    game.clearIn = 0.55;
+    game.spawnGroup = 0;
+    game.warned = false;
+    game.lastGates = [];
+    game.gates = nextGates();
+    game.doorAge = 1;
+    game.bursts.length = 0;
+    game.pools = [];
+    game.arcs = [];
+    for (const p of game.players) {
+      if (!p.hp) setIntegrity(p, 2);
+      else if (game.wave > 1 && game.wave % 2 === 1) setIntegrity(p, p.hp + 1);
+      p.safe = 1.5;
+      p.spray = p.shot = p.recoil = p.walkBlend = 0;
+    }
+    setState('play');
+    if (game.duel) {
+      game.pending = 0;
+      callBoss(game.duel === 'mini' ? 'roller' : 'dynamo');
+      return;
+    }
+    if (game.wave === 6) {
+      callBoss('roller');
+      return;
+    }
+    const waveNotice =
+      {
+        3: 'LEBRES · ELAS CORTAM CAMINHO',
+        4: game.sector
+          ? Campaign.sectors[game.sector].trap.toUpperCase()
+          : 'SOBRECARGA · OBSERVE O CHÃO',
+        5: 'ARÍETE · DESVIE DA FAIXA VERMELHA',
+        [waves.length]: 'ONDA FINAL · ' + Guardians.title(game.sector, true).toUpperCase(),
+      }[game.wave] ||
+      'ONDA ' +
+        waveNumber(game.wave) +
+        ' / ' +
+        (duo ? 'DUPLA' : game.players[0].weapon.name.toUpperCase());
+    announce(
+      game.wave === 1 && game.sector
+        ? Campaign.sectors[game.sector].name.toUpperCase() +
+            ' · ' +
+            Campaign.sectors[game.sector].trap
+        : waveNotice,
+      1.8,
+    );
+    tone(290, 560, 0.14);
+  }
+  function home() {
+    game = null;
+    setState('home');
+  }
+  function pause() {
+    if (state !== 'play') return;
+    setState('pause');
+    dialog(
+      'Pausa',
+      'Partida pausada',
+      [],
+      [
+        ['Continuar', () => setState('play')],
+        ['Ver controles', showHelp],
+        ['Voltar ao início', home],
+      ],
+    );
+  }
+  function showHelp() {
+    if (!['play', 'home', 'pause'].includes(state)) return;
+    helpReturn = state;
+    focusReturn = document.activeElement;
+    setState('help');
+    dialog(
+      'Manual de operação',
+      'Controles',
+      [
+        'PC · Mova com WASD. Mire com o mouse e segure o botão esquerdo ou Espaço para atirar. E lança espuma onde você aponta.',
+        'Só no teclado · Mova para apontar e use Espaço para atirar. A assistência de mira cobre até 18° para cada lado. No Solo, as setas também movem.',
+        'Dupla · P1 usa WASD, mouse ou Espaço para o tiro, e E para espuma. P2 usa as setas, Enter para disparar e Shift direito para espuma.',
+        'Câmera · Escolha De cima ou Isométrica no topo. A tecla V também alterna durante a partida.',
+        'No toque · Aponte com o direcional, segure Tiro ou Choque e toque em Espuma.',
+        'Os portões acesos anunciam a horda. Na subestação, as descargas começam na quarta onda. Nos outros setores, a armadilha local marca o chão antes de agir.',
+        'Cada jogador escolhe uma melhoria por onda. Você recupera um ponto de integridade ao entrar nas ondas 3, 5, 7 e 9.',
+        'Passe sobre corações para recuperar vida e sobre caixinhas roxas para recolher equipamentos comuns. Bichinhos raros deixam moedas e um equipamento de Raro a Mítico, conforme a fase. Na base, equipe as peças ou funda dez da mesma raridade.',
+        'As moedas recolhidas na campanha ficam na carteira da equipe mesmo após uma derrota. Gaste o ouro na oficina da base. Uma vitória libera a fase seguinte.',
+        Guardians.title(selected, true) + ' · ' + Guardians.briefing(selected, true),
+      ],
+      [['Entendi', closeHelp]],
+    );
+  }
+  function closeHelp() {
+    if (helpReturn === 'pause') {
+      setState('play');
+      pause();
+    } else {
+      setState(helpReturn);
+      if (helpReturn === 'home') focusReturn?.focus();
+    }
+  }
+  el('start').onclick = start;
+  el('pause').onclick = pause;
+  el('help').onclick = showHelp;
+  el('sound').onclick = () => {
+    sound = !sound;
+    el('sound').setAttribute('aria-pressed', String(sound));
+    el('sound').setAttribute('aria-label', sound ? 'Desativar som' : 'Ativar som');
+    el('sound').lastElementChild.textContent = sound ? 'Som ligado' : 'Som desligado';
+    el('sound').firstElementChild.textContent = sound ? '◖))' : '◖×';
+    if (sound) {
+      initAudio();
+      tone(420, 580, 0.09);
+    }
+    machineVolume();
+  };
+  function upgrade() {
+    setState('upgrade');
+    const p = game.players[choiceIndex];
+    dialog(
+      'Onda ' + waveNumber(game.wave) + ' concluída' + (duo ? ' / P' + (p.index + 1) : ''),
+      'Escolha uma melhoria',
+      [
+        'Arma atual · ' +
+          p.weapon.name +
+          '. ' +
+          (game.wave === waves.length - 1
+            ? Guardians.title(game.sector, true) + ' · ' + Guardians.briefing(game.sector, true)
+            : game.wave === 5
+              ? Guardians.title(game.sector, false) +
+                ' abre a sexta onda. ' +
+                Guardians.briefing(game.sector, false)
+              : game.wave === 4
+                ? 'A Aríete trava uma faixa no chão antes de investir.'
+                : 'Próxima onda: ' + (game.wave + 1) + ' de ' + waves.length + '.'),
+        ...lootSummary(),
+      ],
+      workshopOptions(p, game.wave === waves.length - 1).map((u) => [
+        u.title,
+        () => {
+          if (state !== 'upgrade' || game.players[choiceIndex] !== p) return;
+          u.apply(p);
+          choiceIndex++;
+          if (choiceIndex < game.players.length) upgrade();
+          else nextWave();
+        },
+        u.desc,
+        u.art ?? p.weapon.kind,
+      ]),
+    );
+  }
+  function lootSummary() {
+    const items = Object.entries(game.items);
+    return items.length
+      ? [
+          'Equipamentos recolhidos · ' +
+            items
+              .map(([id, n]) => Equipment.label(Equipment.byId.get(id)) + (n > 1 ? ' ×' + n : ''))
+              .join(', '),
+        ]
+      : [];
+  }
+  async function finish(win) {
+    if (state !== 'play') return;
+    setState(win ? 'won' : 'lost');
+    tone(win ? 440 : 210, win ? 880 : 60, 0.35);
+    const stage = game.sector,
+      final = win && stage === Campaign.sectors.length - 1,
+      savedRun = game;
+    const nextMode = modeKeys[modeKeys.indexOf(savedRun.difficulty) + 1];
+    if (win) {
+      const loose = game.drops.reduce((n, d) => n + (d.kind === 'gold' ? d.value : 0), 0);
+      for (const drop of game.drops) if (drop.kind === 'item') collectGear(drop);
+      game.drops = game.drops.filter((d) => d.kind !== 'gold' && d.kind !== 'item');
+      if (loose) awardGold(loose);
+      if (!game.training) await Campaign.clear(stage, game.difficulty);
+      if (game !== savedRun) return;
+    }
+    dialog(
+      (game.training ? 'Treino · ' : 'Fase ' + waveNumber(stage + 1) + ' · ') +
+        Campaign.sectors[stage].name +
+        ' · ' +
+        game.rules.name,
+      win && game.training
+        ? 'Treino concluído'
+        : final
+          ? 'Rede restaurada'
+          : win
+            ? 'Setor seguro'
+            : 'Fim da tentativa',
+      [
+        (win
+          ? 'Vitória sobre ' +
+            Guardians.title(stage, game.duel !== 'mini') +
+            '. ' +
+            (game.duel ? '' : waves.length + ' ondas contidas. ')
+          : 'Você chegou à onda ' + game.wave + '. ') +
+          game.kills +
+          ' infectados neutralizados e ' +
+          game.chains +
+          ' saltos de choque.',
+        ...lootSummary(),
+        game.training
+          ? 'Ouro de treino · ' + game.gold
+          : 'Ouro guardado nesta tentativa · ' + game.gold,
+      ],
+      [
+        ...(win && !game.training && !final
+          ? [
+              [
+                'Avançar para ' + Campaign.sectors[stage + 1].name,
+                () => {
+                  chooseSector(stage + 1, false);
+                  start();
+                },
+              ],
+            ]
+          : []),
+        ...(win && !game.training && final && nextMode
+          ? [['Continuar no ' + modes[nextMode].name, () => changeDifficulty(nextMode)]]
+          : []),
+        ['Jogar novamente', start],
+        ['Oficina da equipe', garage],
+        ['Equipamentos', () => inventory()],
+        ['Bestiário', () => bookRoom()],
+        ['Mapa de fases', mapRoom],
+        ['Escolher modo', home],
+      ],
+    );
+  }
+
+  const entrances = [
+    [8.7, 0.35],
+    [0.35, 6],
+    [17.6, 6.5],
+    [8.7, 12.6],
+  ];
+  function callBoss(kind) {
+    // Pick the most distant gate from the closest living player, including in co-op.
+    let gate = 0,
+      best = -1;
+    entrances.forEach(([x, y], i) => {
+      const closest = Math.min(
+        ...game.players.filter((p) => p.hp > 0).map((p) => Math.hypot(p.x - x, p.y - y)),
+      );
+      if (closest > best) {
+        best = closest;
+        gate = i;
+      }
+    });
+    game.bossArrival = kind;
+    if (kind === 'dynamo') game.pending = 1;
+    game.gates = [gate];
+    game.spawnIn = 1.6;
+    game.warned = false;
+    game.overloads.length = 0;
+    game.traps.length = 0;
+    game.clearIn = 0.65;
+    announce(
+      'ONDA ' +
+        waveNumber(game.wave) +
+        ' · ' +
+        Guardians.title(game.sector, kind === 'dynamo').toUpperCase() +
+        ' NO PORTÃO',
+      1.55,
+    );
+    tone(95, 195, 0.5, 'triangle', 0.09);
+    hud();
+  }
+  const bossMoves = {
+    lane: 'Investida',
+    pulse: 'Pulso de repulsão',
+    cross: 'Descarga em cruz',
+    ring: 'Anel de indução',
+    clamp: 'Pinça magnética',
+    bolt: 'Raio de retorno',
+  };
+  function updateBossHud() {
+    const boss = game?.mini || game?.boss,
+      node = el('bossHud');
+    const visible = state === 'play' && boss?.hp > 0;
+    node.hidden = !visible;
+    if (!visible) return;
+    node.classList.toggle('weak-point', boss.attack?.phase === 'recover');
+    const bar = el('bossHp');
+    if (bar.max !== boss.maxHp) bar.max = boss.maxHp;
+    if (bar.value !== boss.hp) bar.value = boss.hp;
+    const name = el('bossName');
+    if (boss.sector) {
+      const [move, hint] = Guardians.status(boss);
+      for (const [node, text] of [
+        [name, boss.name],
+        [el('bossMove'), move],
+        [el('bossObjective'), hint],
+      ])
+        if (node.textContent !== text) node.textContent = text;
+      return;
+    }
+    if (boss.kind === 'roller') {
+      if (name.textContent !== 'Lastro') name.textContent = 'Lastro';
+      const phase = boss.attack?.phase;
+      const label =
+        phase === 'windup'
+          ? 'Preparando investida'
+          : phase === 'dash'
+            ? 'Investida'
+            : phase === 'recover'
+              ? 'Exausto'
+              : 'Aproximando';
+      const hint =
+        phase === 'recover'
+          ? 'Acerte o flanco exposto'
+          : boss.hp <= boss.maxHp / 2
+            ? 'Atenção à segunda faixa'
+            : 'Desvie para o lado';
+      if (el('bossMove').textContent !== label) el('bossMove').textContent = label;
+      if (el('bossObjective').textContent !== hint) el('bossObjective').textContent = hint;
+      return;
+    }
+    const title = 'Dínamo · ' + ['I', 'II', 'III'][boss.stage - 1];
+    if (name.textContent !== title) name.textContent = title;
+    const a = boss.attack;
+    const label =
+      !a || a.phase === 'rest'
+        ? 'Núcleo blindado'
+        : a.phase === 'recover'
+          ? 'Núcleo exposto'
+          : a.zone.shape === 'bolt'
+            ? bossMoves.bolt
+            : boss.beat + 1 + '/' + boss.sequence.length + ' · ' + bossMoves[a.zone.shape];
+    if (el('bossMove').textContent !== label) el('bossMove').textContent = label;
+    const hint =
+      a?.phase === 'recover'
+        ? 'Acerte o núcleo aberto'
+        : a?.phase === 'tracking'
+          ? (duo ? 'P' + (a.target + 1) + ' · ' : '') +
+            (a.aligned ? 'Na placa · aguarde a trava' : 'Leve a mira até a placa')
+          : a?.zone?.shape === 'bolt'
+            ? 'Mira travada · saia do círculo!'
+            : boss.primed
+              ? 'Placa armada · atraia o raio'
+              : 'Pise na placa e use espuma';
+    const objective = el('bossObjective');
+    if (objective.textContent !== hint) objective.textContent = hint;
+  }
+  function nextGates() {
+    let primary = (game.wave + game.spawnGroup) % 4;
+    if (game.wave >= 3 && game.spawnGroup % 2 === 1) {
+      const living = game.players.filter((p) => p.hp > 0);
+      const p = living[Math.floor(game.spawnGroup / 2) % living.length];
+      const ahead = Encounters.ahead(p, 4.5);
+      let best = Infinity;
+      entrances.forEach(([x, y], gate) => {
+        const d = Math.hypot(x - ahead.x, y - ahead.y);
+        if (d < best) {
+          best = d;
+          primary = gate;
+        }
+      });
+    }
+    let every = waves[game.wave - 1].splitEvery;
+    if (game.rules.flankFrom && game.wave >= game.rules.flankFrom) every = Math.min(every || 2, 2);
+    if (duo && game.wave >= 4) every = 1;
+    return every && game.pending > 1 && (game.spawnGroup + 1) % every === 0
+      ? [primary, 3 - primary]
+      : [primary];
+  }
+  function spawn() {
+    if (game.bossArrival) {
+      const [x, y] = entrances[game.gates[0]];
+      if (game.bossArrival === 'roller') {
+        game.mini = game.sector
+          ? Guardians.make(game.sector, false, x, y, game.players.length)
+          : Encounters.makeRoller(x, y, game.players.length);
+      } else {
+        game.boss = game.sector
+          ? Guardians.make(game.sector, true, x, y, game.players.length)
+          : Encounters.makeBoss(x, y, game.players.length, game.gates[0]);
+        game.pending = 0;
+        game.bossRemaining = false;
+      }
+      const guardian = game.bossArrival === 'roller' ? game.mini : game.boss;
+      // The three cells of the Dínamo must have exact HP boundaries.
+      const unit = guardian.kind === 'dynamo' ? 3 : 1;
+      guardian.maxHp = unit * Math.round((guardian.maxHp * game.rules.bossHealth) / unit);
+      guardian.hp = guardian.maxHp;
+      game.enemies.push(guardian);
+      game.lastGates = game.gates;
+      game.gates = [];
+      game.doorAge = 0;
+      game.bossArrival = null;
+      hud();
+      return;
+    }
+    const wave = waves[game.wave - 1];
+    const count = Math.min(game.pending, Balance.packSize(wave, duo));
+    const gates = game.gates;
+    game.lastGates = gates;
+    game.doorAge = 0;
+    for (let i = 0; i < count; i++) {
+      const gate = gates[i % gates.length];
+      const lane = Math.floor(i / gates.length);
+      const inLane = Math.ceil((count - (i % gates.length)) / gates.length);
+      const a = (lane - (inLane - 1) / 2) * 0.58 + (Math.random() - 0.5) * 0.18;
+      const [gx, gy] = entrances[gate];
+      const x = gx + (gate === 0 || gate === 3 ? a : 0),
+        y = gy + (gate === 1 || gate === 2 ? a : 0);
+      const kind = Balance.enemyKind(game.wave, game.spawnGroup, i, count);
+      const ram = kind === 'ram',
+        heavy = kind === 'heavy',
+        quick = kind === 'runner';
+      const nearestPlayer = nearest({ x, y }, game.players, (p) => p.hp > 0);
+      const health =
+        (ram ? wave.hp + 6 : heavy ? wave.heavyHp : wave.hp) +
+        Math.floor((game.sector * (game.wave + 2)) / 23);
+      game.enemies.push({
+        x,
+        y,
+        kind,
+        cooldown: ram ? 0.22 : 0,
+        hp: Math.round(health * game.rules.health),
+        gait: Math.random() * 6,
+        heavy,
+        speed:
+          wave.speed *
+          (heavy ? 0.82 : quick ? 1.46 : 1) *
+          (1 + Math.random() * 0.08) *
+          (1 + game.sector * 0.023) *
+          game.rules.speed,
+        phase: Math.random() * 6,
+        wet: 0,
+        hit: 0,
+        headingX: nearestPlayer.x - x,
+        headingY: nearestPlayer.y - y,
+      });
+    }
+    if (game.rareWave === game.wave && game.spawnGroup === 1) {
+      game.rareWave = 0;
+      const rare = RareCreatures.make(game.sector, gates[0], entrances, duo);
+      game.enemies.push(rare);
+      announce('RARO · ' + RareCreatures.species[game.sector].name.toUpperCase(), 2);
+      tone(640, 920, 0.19, 'sine', 0.06);
+    }
+    game.spawnGroup++;
+    game.warned = false;
+    game.pending -= count;
+    game.gates = nextGates();
+    game.spawnIn = (wave.interval * game.rules.spawnInterval) / (1 + game.sector * 0.04);
+    hud();
+  }
+  function nearest(p, list, accept = () => true) {
+    let best = null,
+      min = Infinity;
+    for (const e of list) {
+      if (!accept(e)) continue;
+      const d = distance(p, e);
+      if (d < min) {
+        best = e;
+        min = d;
+      }
+    }
+    return best;
+  }
+  function rollDrop(enemy) {
+    if (enemy.kind === 'rare') {
+      const value = RareCreatures.species[enemy.habitat].gold;
+      const stacks = 6,
+        seed = Math.random() * Math.PI * 2;
+      for (let i = 0; i < stacks; i++) {
+        const angle = seed + (i * Math.PI * 2) / stacks;
+        game.drops.push({
+          kind: 'gold',
+          treasure: true,
+          value: Math.floor(value / stacks) + Number(i < value % stacks),
+          x: clamp(enemy.x + Math.cos(angle) * 1.1, 0.35, 17.65),
+          y: clamp(enemy.y + Math.sin(angle) * 1.1, 0.35, 12.65),
+          life: 18,
+          fromX: enemy.x,
+          fromY: enemy.y,
+        });
+      }
+      dropGear(enemy, true);
+      game.bursts.push({ kind: 'treasure', x: enemy.x, y: enemy.y, age: 0, duration: 0.95, seed });
+      announce(
+        'TESOURO · ' +
+          value +
+          ' DE OURO + EQUIPAMENTO ' +
+          Equipment.tiers[Equipment.rareTiers[enemy.habitat]].name.toUpperCase(),
+        2,
+      );
+      tone(640, 1280, 0.19, 'sine', 0.045);
+      return;
+    }
+    if (enemy === game.boss || enemy === game.mini) {
+      game.drops.push({
+        kind: 'gold',
+        x: enemy.x,
+        y: enemy.y,
+        life: 12,
+        value: Balance.bossGold(game.sector, enemy === game.boss, game.rules),
+      });
+      if (enemy === game.boss) return;
+    }
+    const roll = Math.random();
+    if (roll >= heartChance && roll < heartChance + crateChance) {
+      dropGear(enemy, false);
+      return;
+    }
+    if (roll >= heartChance + crateChance + Balance.goldChance(duo)) return;
+    game.drops.push({
+      kind: roll < heartChance ? 'heart' : 'gold',
+      value: Balance.goldValue(game.sector, enemy.heavy),
+      x: enemy.x,
+      y: enemy.y,
+      life: 12,
+    });
+  }
+  function dropGear(enemy, rare) {
+    const itemId = Equipment.roll(
+      rare,
+      Campaign.gear.owned,
+      game.items,
+      enemy.habitat ?? game.sector,
+    );
+    game.drops.push({
+      kind: 'item',
+      itemId,
+      treasure: rare,
+      x: enemy.x,
+      y: enemy.y,
+      life: rare ? 18 : 12,
+    });
+  }
+  function collectGear(drop) {
+    const item = Equipment.byId.get(drop.itemId);
+    game.items[item.id] = (game.items[item.id] || 0) + 1;
+    if (!game.training) Campaign.collectItem(item.id);
+    return item;
+  }
+  function awardGold(value) {
+    game.gold += value;
+    if (!game.training) Campaign.bank(value);
+    el('goldHud').textContent = game.gold + ' ouro';
+  }
+  function updateDrops(dt) {
+    for (let i = game.drops.length - 1; i >= 0; i--) {
+      const drop = game.drops[i];
+      drop.life -= dt;
+      if (drop.life <= 0) {
+        game.drops.splice(i, 1);
+        continue;
+      }
+      if (drop.fromX !== undefined && drop.life > 17.6) continue;
+      const heart = drop.kind === 'heart';
+      const range = drop.treasure ? 1.12 : 0.85;
+      const player = nearest(drop, game.players, (p) =>
+        p.hp > 0 && (!heart || p.hp < p.maxHp) && distance(p, drop) <= range + p.kit.pickupRange);
+      if (!player) continue;
+      game.drops.splice(i, 1);
+      if (drop.kind === 'gold') {
+        awardGold(drop.value);
+        tone(880, 1180, 0.075, 'sine', 0.025);
+      } else if (heart) {
+        const recovered = Math.min(1 + player.kit.extraHeal, player.maxHp - player.hp);
+        setIntegrity(player, player.hp + recovered);
+        hud();
+        tone(520, 790, 0.16);
+        if (noticeTime <= 0)
+          announce(
+            (duo ? 'P' + (player.index + 1) + ' · ' : '') +
+              '+' +
+              Balance.format(recovered) +
+              ' de vida',
+          );
+      } else {
+        const item = collectGear(drop);
+        tone(720, 1020, 0.11, 'triangle');
+        announce(Equipment.label(item), 1.8);
+      }
+    }
+  }
+  function weaponRange(player) {
+    const { weapon, kit } = player;
+    return weapon.kind === 'pistol'
+      ? 5.9 + (weapon.level - 1) * 0.4 + kit.pistolRange
+      : 5.6 + kit.shockRange;
+  }
+  function aim(p, range) {
+    // Test the angle in the visible arena. The isometric projection compresses its vertical axis.
+    const origin = Arena.project(p.x, p.y);
+    const ahead = Arena.project(p.x + p.headingX, p.y + p.headingY);
+    const dx = ahead.x - origin.x,
+      dy = ahead.y - origin.y;
+    const threshold = Math.hypot(dx, dy) * minAimCosine;
+    let e = null;
+    let closest = range;
+    for (const enemy of game.enemies) {
+      if (enemy.hp <= 0) continue;
+      const d = distance(p, enemy);
+      if (!d || d > closest) continue;
+      const target = Arena.project(enemy.x, enemy.y);
+      const tx = target.x - origin.x,
+        ty = target.y - origin.y;
+      if (dx * tx + dy * ty < threshold * Math.hypot(tx, ty)) continue;
+      e = enemy;
+      closest = d;
+    }
+    const length = Math.hypot(p.headingX, p.headingY) || 1;
+    return {
+      e,
+      point: e || {
+        x: p.x + (3 * Math.SQRT2 * p.headingX) / length,
+        y: p.y + (3 * Math.SQRT2 * p.headingY) / length,
+      },
+    };
+  }
+  function mouseAim(p, range) {
+    const length = Math.hypot(p.headingX, p.headingY) || 1;
+    const dx = p.headingX / length,
+      dy = p.headingY / length;
+    let closest = range;
+    let e = null;
+    for (const enemy of game.enemies) {
+      if (enemy.hp <= 0) continue;
+      const x = enemy.x - p.x,
+        y = enemy.y - p.y;
+      const along = x * dx + y * dy;
+      const radius = enemy === game.boss ? 0.95 : enemy.heavy ? 0.64 : 0.48;
+      if (along > 0 && along <= closest && Math.abs(x * dy - y * dx) <= radius) {
+        closest = along;
+        e = enemy;
+      }
+    }
+    return { e, point: e || { x: p.x + dx * range, y: p.y + dy * range } };
+  }
+  function burst(x, y, kind, target = null, source = null, delay = 0, chain = false) {
+    if (game.bursts.length >= 90) game.bursts.shift();
+    game.bursts.push({
+      x,
+      y,
+      kind,
+      target,
+      dx: source ? x - source.x : 0,
+      dy: source ? y - source.y : 0,
+      age: -delay,
+      chain,
+      duration: kind === 'fall' ? Arena.timing.fallLife : 0.32,
+      seed: Math.random() * 6.28,
+    });
+  }
+  function trace(a, b, kind, elapsed = 0) {
+    const duration = kind === 'pistol'
+      ? Arena.timing.caseLife
+      : kind === 'pierce' ? Arena.timing.tracerLife : Arena.timing.arcLife;
+    game.arcs.push({
+      x: a.x,
+      y: a.y,
+      tx: b.x,
+      ty: b.y,
+      sourceActor: kind === 'jump' ? a : null,
+      shooter: a.index !== undefined ? a : null,
+      targetActor: kind === 'jump' ? b : null,
+      kind,
+      life: duration - elapsed,
+      duration,
+      seed: Math.random() * 6.28,
+    });
+  }
+  function strike(e, source, damage, electric, shooter = source, delay = 0) {
+    if (!electric && e.kind === 'rare') damage += shooter.kit.rareDamage;
+    const dealt = e.sector
+      ? Guardians.strike(e, damage, game.damageBonus)
+      : Encounters.strike(e, damage, electric, game.damageBonus);
+    if (!dealt) {
+      if (e === game.boss) e.shieldHit = 0.14;
+      return;
+    }
+    e.hp = Math.max(0, Balance.roundHp(e.hp - Balance.roundHp(dealt)));
+    if (e === game.boss || e === game.mini) updateBossHud();
+    const impact = { at: clock + delay, dx: e.x - source.x, dy: e.y - source.y };
+    if (electric) {
+      impact.chain = shooter.weapon.kind === 'chain';
+      e.discharge = impact;
+    } else {
+      impact.strength = Math.min(1.22, 0.86 + dealt * 0.08);
+      e.pistolImpact = impact;
+    }
+    if (e.hp === 0) e.finalImpact = impact;
+    burst(e.x, e.y, electric ? 'spark' : 'chip', electric ? e : null, source, delay,
+      shooter.weapon.kind === 'chain');
+    if (electric) for (const f of game.pools) if (distance(f, e) <= f.r) f.charge = 0.32;
+  }
+  function fire(p, requireTarget = false) {
+    if (p.shot > 0 || (!game.pending && !game.enemies.length)) return;
+    const weapon = p.weapon;
+    const electric = weapon.kind !== 'pistol';
+    const target = p.index === 0 && mouse.active ? mouseAim : aim;
+    const { e, point } = target(p, weaponRange(p));
+    if (requireTarget && !e) return;
+    p.shot = Math.min(p.shot, 0) + Balance.shotInterval(p, game.attackBonus);
+    p.recoil = electric ? Arena.timing.emitterRecoil : Arena.timing.pistolRecoil;
+    trace(p, point, weapon.kind);
+    if (electric) {
+      tone(680, 108, 0.18, 'sawtooth', 0.041);
+      tone(128, 42, 0.25, 'sine', 0.12);
+    } else {
+      tone(172, 45, 0.068, 'triangle', 0.11);
+      tone(1150, 190, 0.025, 'square', 0.024);
+    }
+    if (distance(p, point) > 0.001) {
+      p.shotHeadingX = point.x - p.x;
+      p.shotHeadingY = point.y - p.y;
+    }
+    if (!e) return;
+    const impactDelay = electric ? Arena.timing.dischargeTravel : Arena.timing.bulletTravel;
+    strike(e, p, Balance.directDamage(p, e.wet > 0), electric, p, impactDelay);
+    if (weapon.pierces) {
+      const length = distance(p, e);
+      if (length > 0.001) {
+        const ux = (e.x - p.x) / length,
+          uy = (e.y - p.y) / length;
+        const second = nearest(e, game.enemies, (n) => {
+          const dx = n.x - e.x,
+            dy = n.y - e.y,
+            forward = dx * ux + dy * uy;
+          return (
+            n !== e && n.hp > 0 && forward > 0 && forward <= 4 && Math.abs(dx * uy - dy * ux) <= 0.7
+          );
+        });
+        if (second) {
+          trace(e, second, 'pierce', -Arena.timing.bulletTravel);
+          strike(second, e, Balance.directDamage(p, false), false, p, Arena.timing.bulletTravel * 1.7);
+        }
+      }
+    }
+    if (weapon.kind === 'chain') {
+      game.jumps.push({
+        owner: p,
+        source: e,
+        target: null,
+        visited: new Set([e]),
+        hits: 0,
+        delay: Arena.timing.hopRest,
+      });
+    }
+  }
+  function advanceChain(packet, dt) {
+    packet.delay -= dt;
+    if (packet.delay > 0) return true;
+    if (!packet.target) {
+      const source = packet.source;
+      const target = nearest(source, game.enemies, (n) => {
+        if (n.hp <= 0 || packet.visited.has(n)) return false;
+        const conductive = source.wet > 0 && n.wet > 0;
+        return (
+          (packet.hits < Balance.chain.dryHops || conductive) &&
+          distance(source, n) <= (conductive ? packet.owner.jump : 2.1)
+        );
+      });
+      if (!target) return false;
+      packet.target = target;
+      packet.visited.add(target);
+      trace(source, target, 'jump', -packet.delay);
+      packet.delay += Arena.timing.hopTravel;
+      return true;
+    }
+    const target = packet.target;
+    if (target.hp <= 0) return false;
+    strike(
+      target,
+      packet.source,
+      target.wet > 0 ? Balance.chain.wetDamage : Balance.chain.dryDamage,
+      true,
+      packet.owner,
+    );
+    game.chains++;
+    packet.hits++;
+    announce('DESCARGA EM CADEIA ×' + (packet.hits + 1), 0.75);
+    tone(440 + packet.hits * 85, 310 + packet.hits * 32, 0.07, 'triangle', 0.036);
+    packet.source = target;
+    packet.target = null;
+    packet.delay += Arena.timing.hopRest;
+    return packet.hits < Balance.chain.wetHops;
+  }
+  function spray(p, pointer = null) {
+    if (p.spray > 0) return;
+    p.spray = 4.6 - p.kit.foamHaste;
+    const boss = game.boss;
+    const arm =
+      boss?.hp > 0 &&
+      !boss.primed &&
+      boss.attack?.phase !== 'recover' &&
+      Encounters.onPlate(boss, p);
+    const pad =
+      boss?.major &&
+      boss.attack?.phase !== 'recover' &&
+      ['valve', 'roots', 'shadow'].includes(boss.mechanism)
+        ? boss.pads.find((s) => !s.done && distance(s, p) <= 1.12)
+        : null;
+    const point = arm ? boss.plate : pad || pointer || aim(p, Infinity).point;
+    if (arm) {
+      boss.primed = true;
+      updateBossHud();
+      tone(420, 790, 0.19, 'sine', 0.06);
+    }
+    const d = distance(p, point),
+      v = d ? Math.min(d, 6.4) / d : 0;
+    const f = {
+      x: clamp(p.x + (point.x - p.x) * v, 0.2, 17.8),
+      y: clamp(p.y + (point.y - p.y) * v, 0.2, 12.8),
+      sourceX: p.x,
+      sourceY: p.y,
+      r: p.radius + p.kit.foamRadius,
+      life: Arena.timing.foamLife,
+    };
+    game.pools.push(f);
+    for (const e of game.enemies) if (distance(e, f) <= f.r) e.wet = 1.25;
+    tone(520, 130, 0.23, 'triangle', 0.06);
+  }
+  const codeOn = (k) => (keys.has(k) ? 1 : 0);
+  function advanceWalk(actor, oldX, oldY, dt, cadence) {
+    const dx = actor.x - oldX,
+      dy = actor.y - oldY,
+      length = Math.hypot(dx, dy);
+    const moving = length > 0.0001;
+    if (moving) {
+      actor.moveX = dx / length;
+      actor.moveY = dy / length;
+      actor.gait += length * cadence;
+    }
+    const strength = Math.min(
+      1,
+      length / Math.max(0.001, dt * (actor.index !== undefined ? 2 : 0.65)),
+    );
+    const blend = actor.walkBlend ?? 0;
+    actor.walkBlend = blend + (strength - blend) * (1 - Math.exp(-dt * (moving ? 20 : 30)));
+    if (actor.walkBlend < 0.004) actor.walkBlend = 0;
+  }
+  function readMovement(p) {
+    const a = p.index === 0,
+      arrows = !a || !duo;
+    let sx =
+      (a ? codeOn('KeyD') - codeOn('KeyA') + stick.x : 0) +
+      (arrows ? codeOn('ArrowRight') - codeOn('ArrowLeft') : 0);
+    let sy =
+      (a ? codeOn('KeyS') - codeOn('KeyW') + stick.y : 0) +
+      (arrows ? codeOn('ArrowDown') - codeOn('ArrowUp') : 0);
+    const m = Math.max(1, Math.hypot(sx, sy));
+    sx /= m;
+    sy /= m;
+    const velocity = Arena.movement(sx, sy);
+    if ((!a || !mouse.active) && Math.hypot(sx, sy) > 0.1) {
+      p.headingX = velocity.x;
+      p.headingY = velocity.y;
+    }
+    return velocity;
+  }
+  function pointWithMouse(p) {
+    const point = Arena.pointerPosition(game, mouse.x, mouse.y);
+    if (!point) return null;
+    const x = point.x - p.x,
+      y = point.y - p.y;
+    if (Math.hypot(x, y) > 0.02) {
+      p.headingX = x;
+      p.headingY = y;
+    }
+    return point;
+  }
+  function playerStep(p, dt) {
+    p.recoil = Math.max(0, p.recoil - dt);
+    p.hit -= dt;
+    p.safe -= dt;
+    // Keep the fraction of the last frame only while firing, so small rate upgrades work at 30 Hz too.
+    p.shot = p.shot > 0 ? p.shot - dt : 0;
+    p.spray -= dt;
+    if (!p.hp) return;
+    const velocity = readMovement(p);
+    const a = p.index === 0;
+    const stride = Balance.playerSpeed * dt * game.moveBonus * (p.terrainSpeed ?? 1);
+    const oldX = p.x,
+      oldY = p.y;
+    p.x = clamp(p.x + velocity.x * stride, 0.35, 17.65);
+    p.y = clamp(p.y + velocity.y * stride, 0.35, 12.65);
+    const pointer = a && mouse.active ? pointWithMouse(p) : null;
+    advanceWalk(p, oldX, oldY, dt, 3.68);
+    const cover = !a && waveThreeTest && touchDevice && game.wave === 3;
+    const shooting = a ? keys.has('Space') || heldZap || mouse.held : keys.has('Enter');
+    if (a ? keys.has('KeyE') || heldSpray : keys.has('ShiftRight')) spray(p, pointer);
+    if (shooting || cover) fire(p, !shooting);
+    else p.shot = Math.max(0, p.shot);
+  }
+  function setIntegrity(p, value) {
+    const next = Balance.roundHp(clamp(value, 0, p.maxHp));
+    if (next === p.hp) return;
+    for (let i = Math.floor(Math.min(p.hp, next)); i < Math.ceil(Math.max(p.hp, next)); i++) {
+      p.segmentChangedAt[i] = clock;
+      p.segmentHealed[i] = next > p.hp;
+    }
+    p.hp = next;
+  }
+  function hurtPlayer(p, amount) {
+    if (!p.hp || p.safe > 0) return;
+    const damage = Math.max(0, amount - p.firstShield) * game.incomingDamage;
+    const shieldGrace = p.firstShield > 0 ? p.kit.shieldGrace : 0;
+    if (p.firstShield > 0) {
+      p.firstShield = 0;
+      announce('Armadura absorveu parte do golpe', 0.9);
+    }
+    setIntegrity(p, p.hp - damage);
+    p.safe = 1.15 + p.kit.grace + shieldGrace;
+    p.hit = 0.2;
+    tone(95, 48, 0.17, 'square', 0.038);
+    hud();
+    if (!game.players.some((player) => player.hp > 0)) finish(false);
+    else if (!p.hp)
+      announce(
+        'P' +
+          (p.index + 1) +
+          (game.wave === waves.length ? ' fora de combate' : ' retorna na próxima onda'),
+      );
+  }
+  function overloads(dt) {
+    if (game.wave < 4 || game.bossArrival || game.boss || game.mini) return;
+    const pressure = (game.wave - 4) / (waves.length - 4);
+    game.overloadIn -= dt;
+    if (game.overloadIn <= 0 && (game.pending || game.enemies.length)) {
+      const live = game.players.filter((p) => p.hp > 0);
+      const target = live[game.overloadCount % live.length];
+      const targets = game.wave === waves.length ? live : [target];
+      for (const p of targets)
+        game.overloads.push({
+          ...Encounters.ahead(p, game.overloadCount % 3 === 2 ? 0 : 3.6),
+          r: 1.7 + pressure * 0.52,
+          age: 0,
+          warning: 1.33 - pressure * 0.21,
+        });
+      if (game.overloadCount === 0) announce('SOBRECARGA · SAIA DO CÍRCULO', 1.2);
+      tone(380, 585, 0.18, 'triangle', 0.06);
+      game.overloadCount++;
+      game.overloadIn = (5.1 - pressure * 1.9) * game.rules.trapInterval;
+    }
+    for (const field of game.overloads) {
+      const before = field.age;
+      field.age += dt;
+      if (before < field.warning && field.age >= field.warning) {
+        tone(170, 58, 0.16, 'sine', 0.08);
+        for (const p of game.players)
+          if (distance(p, field) <= field.r) hurtPlayer(p, game.wave >= 7 ? 2 : 1);
+      }
+    }
+    game.overloads = game.overloads.filter((field) => field.age < field.warning + 0.35);
+  }
+  const trapPitches = [0, 660, 300, 560, 220, 890, 260, 760, 480, 370];
+  function signalTrap(sector) {
+    const pitch = trapPitches[sector];
+    tone(pitch, pitch * 1.25, 0.15, 'sine', 0.035);
+  }
+  function step(dt) {
+    game.doorAge += dt;
+    for (const b of game.bursts) b.age += dt;
+    game.bursts = game.bursts.filter((b) => b.age < b.duration);
+    if ((game.pending > 0 || game.bossArrival) && !game.mini) {
+      game.spawnIn -= dt;
+      if (!game.warned && game.spawnIn < 0.72) {
+        tone(310, 280, 0.13, 'sine', 0.035);
+        game.warned = true;
+      }
+      if (game.spawnIn <= 0) spawn();
+    }
+    for (const f of game.pools) {
+      f.life -= dt;
+      f.charge = Math.max(0, (f.charge || 0) - dt);
+    }
+    game.pools = game.pools.filter((f) => f.life > 0);
+    for (const a of game.arcs) a.life -= dt;
+    game.arcs = game.arcs.filter((a) => a.life > 0);
+    game.jumps = game.jumps.filter((packet) => advanceChain(packet, dt));
+    if (game.sector) Hazards.step(game, dt, hurtPlayer, signalTrap);
+    if (state !== 'play') return;
+    for (const p of game.players) playerStep(p, dt);
+    updateDrops(dt);
+    for (let i = game.enemies.length - 1; i >= 0; i--) {
+      const e = game.enemies[i];
+      if (e.hp <= 0) {
+        burst(e.x, e.y, 'fall', e);
+        game.enemies.splice(i, 1);
+        game.kills++;
+        if (!game.training) {
+          const id = Bestiary.idFor(e, game);
+          if (id) {
+            const counts = (game.pendingKills ??= Object.create(null));
+            counts[id] = (counts[id] || 0) + 1;
+          }
+        }
+        rollDrop(e);
+        if (e === game.mini || e === game.boss) {
+          game.traps.length = 0;
+          game.bursts.push({
+            kind: 'guardianFall',
+            sector: game.sector,
+            x: e.x,
+            y: e.y,
+            age: 0,
+            duration: 0.6,
+          });
+        }
+        if (e === game.mini) {
+          game.mini = null;
+          game.gates = nextGates();
+          game.warned = false;
+          game.spawnIn = 1.6;
+          announce(Guardians.title(game.sector, false).toUpperCase() + ' FORA DE COMBATE', 1.5);
+        }
+        hud();
+        continue;
+      }
+      const p = nearest(e, game.players, (p) => p.hp > 0);
+      if (!p) continue;
+      e.hit -= dt;
+      e.wet -= dt;
+      for (const f of game.pools)
+        if (distance(e, f) <= f.r) {
+          e.wet = 1.25;
+          break;
+        }
+      if (e.kind === 'rare') {
+        const x = e.x,
+          y = e.y;
+        if (RareCreatures.move(e, dt)) {
+          game.enemies.splice(i, 1);
+          hud();
+          announce('O RARO ESCAPOU', 1.2);
+        } else advanceWalk(e, x, y, dt, 6.2);
+        continue;
+      }
+      if (e.sector || e.kind === 'ram' || e.kind === 'roller' || e.kind === 'dynamo') {
+        const beforeX = e.x,
+          beforeY = e.y,
+          previousPhase = e.attack?.phase,
+          previousTarget = e.attack?.target,
+          wasAligned = e.attack?.aligned,
+          previousMark = e.marked;
+        const dedicated = e.sector
+          ? Guardians.step(e, p, dt, game, hurtPlayer)
+          : e.kind !== 'dynamo'
+            ? Encounters.ram(e, p, dt, game.players, hurtPlayer)
+            : Encounters.dynamo(e, p, dt, game.players, hurtPlayer);
+        if (previousPhase !== e.attack?.phase) {
+          if (e.kind === 'roller' || e.sector) updateBossHud();
+          if (e.sector && e.attack?.phase === 'recover') tone(255, 850, 0.24, 'sine', 0.065);
+          if (e.kind === 'dynamo') {
+            updateBossHud();
+            if (e.attack?.phase === 'recover') tone(255, 850, 0.32, 'sine', 0.09);
+            if (e.attack?.phase === 'tracking') tone(320, 610, 0.25, 'triangle', 0.06);
+          }
+          if (e.attack?.phase === 'windup')
+            tone(
+              e.kind === 'ram' ? 250 : 170,
+              e.kind === 'ram' ? 415 : 485,
+              0.28,
+              'triangle',
+              0.055,
+            );
+          if (e.attack?.phase === 'impact' || e.attack?.phase === 'dash')
+            tone(160, 49, 0.14, 'sine', 0.07);
+        } else if (previousMark !== e.marked) {
+          updateBossHud();
+          tone(510, 740, 0.14, 'sine', 0.04);
+        } else if (
+          e.kind === 'dynamo' &&
+          (previousTarget !== e.attack?.target || wasAligned !== e.attack?.aligned)
+        )
+          updateBossHud();
+        if (state !== 'play') return;
+        if (dedicated) {
+          advanceWalk(e, beforeX, beforeY, dt, e.heavy ? 4.85 : 6.2);
+          continue;
+        }
+      }
+      const d = Math.max(0.01, distance(e, p)),
+        speed = e.speed * (e.wet > 0 ? (e.heavy ? 0.68 : 0.42) : 1);
+      const oldX = e.x,
+        oldY = e.y;
+      const target = e.kind === 'runner' ? Encounters.ahead(p, clamp((d - 1.1) * 0.75, 0, 3.8)) : p;
+      const reach = Math.max(0.01, distance(e, target));
+      let dx = (target.x - e.x) / reach,
+        dy = (target.y - e.y) / reach;
+      for (const n of game.enemies) {
+        if (n === e) continue;
+        const spacing = distance(n, e);
+        if (spacing > 0.01 && spacing < 0.75) {
+          dx += ((e.x - n.x) / spacing) * (0.75 - spacing) * 1.7;
+          dy += ((e.y - n.y) / spacing) * (0.75 - spacing) * 1.7;
+        }
+      }
+      e.x = clamp(e.x + dx * dt * speed, 0.2, 17.8);
+      e.y = clamp(e.y + dy * dt * speed, 0.2, 12.8);
+      advanceWalk(e, oldX, oldY, dt, e.heavy ? 4.85 : 6.2);
+      e.headingX = dx;
+      e.headingY = dy;
+      if (d < 0.74) hurtPlayer(p, 1);
+      if (state !== 'play') return;
+    }
+    if (!game.sector) overloads(dt);
+    if (state !== 'play') return;
+    if (
+      !game.bossArrival &&
+      !game.enemies.length &&
+      !game.pending &&
+      !game.jumps.length &&
+      (game.clearIn -= dt) <= 0
+    ) {
+      if (game.bossRemaining) callBoss('dynamo');
+      else if (game.wave === waves.length || game.duel) finish(true);
+      else {
+        choiceIndex = 0;
+        upgrade();
+      }
+      return;
+    }
+    if (noticeTime > 0 && (noticeTime -= dt) <= 0) el('notice').textContent = '';
+    if (touchDevice) {
+      const p = game.players[0];
+      const boss = game.boss;
+      const label =
+        p.spray > 0
+          ? Math.ceil(p.spray) + ' s'
+          : boss?.hp > 0 &&
+              !boss.primed &&
+              boss.attack?.phase !== 'recover' &&
+              Encounters.onPlate(boss, p)
+            ? 'Armar'
+            : 'Espuma';
+      if (el('spray').textContent !== label) el('spray').textContent = label;
+    }
+  }
+  window.addEventListener('keydown', (ev) => {
+    if (state === 'upgrade' && ev.repeat && (ev.code === 'Enter' || ev.code === 'Space')) {
+      ev.preventDefault();
+      return;
+    }
+    if (
+      (state === 'play' || state === 'home') &&
+      ev.code === 'KeyV' &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      !ev.altKey
+    ) {
+      if (!ev.repeat) selectCamera(view === 'superior' ? 'isometrica' : 'superior');
+      return;
+    }
+    if (state === 'play') {
+      if (
+        [
+          'ArrowLeft',
+          'ArrowRight',
+          'ArrowUp',
+          'ArrowDown',
+          'Space',
+          'Enter',
+          'ShiftRight',
+          'KeyE',
+          'Escape',
+          'KeyP',
+        ].includes(ev.code)
+      )
+        ev.preventDefault();
+      if ((ev.code === 'Escape' || ev.code === 'KeyP') && !ev.repeat) {
+        pause();
+        return;
+      }
+      keys.add(ev.code);
+      if (
+        [
+          'KeyW',
+          'KeyA',
+          'KeyS',
+          'KeyD',
+          'ArrowLeft',
+          'ArrowRight',
+          'ArrowUp',
+          'ArrowDown',
+        ].includes(ev.code)
+      ) {
+        const p = game.players[duo && ev.code.startsWith('Arrow') ? 1 : 0];
+        if (p.hp) readMovement(p);
+      }
+    } else if (ev.code === 'Escape' && !ev.repeat) {
+      if (state === 'help') closeHelp();
+      else if (state === 'pause') setState('play');
+      else if (state === 'sector') mapRoom();
+      else if (state === 'specimen') bookRoom(bookCategory, activeEntry.id);
+      else if (state === 'inventory') gearSlot ? inventory(null, gearSlot) : home();
+      else if (state === 'forge') forgeBase ? forge() : inventory();
+      else if (state === 'map' || state === 'garage' || state === 'bestiary') home();
+    }
+    if (ev.key === 'Tab' && !el('overlay').hidden) {
+      const controls = el('overlay').querySelectorAll(
+          'button:not(:disabled),select:not(:disabled),input:not(:disabled)',
+        ),
+        first = controls[0],
+        end = controls[controls.length - 1];
+      if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault();
+        end.focus();
+      } else if (!ev.shiftKey && document.activeElement === end) {
+        ev.preventDefault();
+        first.focus();
+      }
+    }
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  const arena = el('arena');
+  function trackMouse(e) {
+    if (state !== 'play' || e.pointerType !== 'mouse') return false;
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+    return true;
+  }
+  arena.addEventListener('pointermove', trackMouse);
+  arena.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !trackMouse(e)) return;
+    e.preventDefault();
+    mouse.held = true;
+    const p = game.players[0];
+    if (p.hp) {
+      pointWithMouse(p);
+      fire(p);
+    }
+  });
+  arena.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse') mouse.active = mouse.held = false;
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    window.addEventListener(type, (e) => {
+      if (e.pointerType === 'mouse' && (type === 'pointercancel' || e.button === 0)) mouse.held = false;
+    });
+  }
+  function hold(id, set) {
+    const b = el(id);
+    b.addEventListener('pointerdown', (e) => {
+      if (state !== 'play' || e.pointerType === 'mouse') return;
+      mouse.active = mouse.held = false;
+      e.preventDefault();
+      b.setPointerCapture(e.pointerId);
+      set(true);
+      if (game.players[0].hp) {
+        if (id === 'spray') spray(game.players[0]);
+        else fire(game.players[0]);
+      }
+    });
+    for (const evt of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      b.addEventListener(evt, (e) => {
+        if (e.pointerType !== 'mouse') set(false);
+      });
+  }
+  hold('zap', (v) => (heldZap = v));
+  hold('spray', (v) => (heldSpray = v));
+  const pad = el('stick');
+  function moveStick(e) {
+    if (e.pointerId !== stick.id) return;
+    const r = pad.getBoundingClientRect();
+    let x = (e.clientX - r.left - r.width / 2) / (r.width * 0.38),
+      y = (e.clientY - r.top - r.height / 2) / (r.height * 0.38);
+    const m = Math.max(1, Math.hypot(x, y));
+    stick.x = x / m;
+    stick.y = y / m;
+    if (state === 'play' && game.players[0].hp) readMovement(game.players[0]);
+    pad.firstElementChild.style.transform =
+      'translate(' + stick.x * 18 + 'px,' + stick.y * 18 + 'px)';
+  }
+  pad.onpointerdown = (e) => {
+    if (stick.id !== null || e.pointerType === 'mouse') return;
+    mouse.active = mouse.held = false;
+    e.preventDefault();
+    stick.id = e.pointerId;
+    pad.setPointerCapture(e.pointerId);
+    moveStick(e);
+  };
+  pad.onpointermove = moveStick;
+  pad.onlostpointercapture = (e) => {
+    if (e.pointerId === stick.id) {
+      stick.id = null;
+      stick.x = stick.y = 0;
+      pad.firstElementChild.style.transform = '';
+    }
+  };
+  window.addEventListener('blur', () => {
+    if (state === 'play') pause();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state === 'play') pause();
+  });
+  function tick(time) {
+    const dt = Math.min(0.06, (time - last) / 1000);
+    last = time;
+    if (state === 'play') {
+      clock += dt;
+      step(dt);
+      if (game?.pendingKills) {
+        Campaign.recordKills(game.pendingKills);
+        game.pendingKills = null;
+      }
+    } else if (state === 'home') clock += dt;
+    Arena.render(game, clock);
+    requestAnimationFrame(tick);
+  }
+  if (touchDevice && !waveThreeTest) el('duo').textContent = 'Dupla no teclado';
+  document.body.dataset.state = 'home';
+  requestAnimationFrame(tick);
+})();
