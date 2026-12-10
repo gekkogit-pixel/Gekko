@@ -43,23 +43,26 @@ export function Catalog() {
         <p className="muted center">Nenhum jogo encontrado.</p>
       ) : (
         <div className="grid">
-          {list.map((g) => (
-            <Link key={g.slug} href={gameHref(g)} className="tile">
-              <div className="thumb" style={{ background: g.gradient }}>
-                <span className="thumb-emoji">{g.emoji}</span>
-                {g.kind === "proprio" && !g.semMoedas && <span className="tag">🪙 Vale moedas</span>}
-                {g.semMoedas && <span className="tag">✨ Novo</span>}
-                {g.online && <span className="tag tag-online">🌐 Online</span>}
-              </div>
-              <div className="tile-body">
-                <div className="tile-title">{g.title}</div>
-                <div className="tile-meta">
-                  <span>{g.category}</span>
-                  {ready && !g.hideRecord && state.bestScores[g.slug] ? <span>Recorde: {state.bestScores[g.slug]}</span> : null}
+          {list.map((g) => {
+            const GameLink = g.fullPage ? "a" : Link;
+            return (
+              <GameLink key={g.slug} href={gameHref(g)} className="tile">
+                <div className="thumb" style={{ background: g.gradient }}>
+                  <span className="thumb-emoji">{g.emoji}</span>
+                  {g.kind === "proprio" && !g.semMoedas && <span className="tag">🪙 Vale moedas</span>}
+                  {g.semMoedas && <span className="tag">✨ Novo</span>}
+                  {g.online && <span className="tag tag-online">🌐 Online</span>}
                 </div>
-              </div>
-            </Link>
-          ))}
+                <div className="tile-body">
+                  <div className="tile-title">{g.title}</div>
+                  <div className="tile-meta">
+                    <span>{g.category}</span>
+                    {ready && !g.hideRecord && state.bestScores[g.slug] ? <span>Recorde: {state.bestScores[g.slug]}</span> : null}
+                  </div>
+                </div>
+              </GameLink>
+            );
+          })}
           <div className="tile soon">
             <div className="thumb soon-thumb">
               <span className="thumb-emoji">➕</span>

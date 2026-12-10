@@ -14,6 +14,8 @@ export type Game = {
   embedUrl?: string;
   /** Página própria (em vez de /jogo/slug). */
   href?: string;
+  /** Abre jogos que têm uma página HTML própria diretamente no navegador. */
+  fullPage?: boolean;
   /** Não mostrar "recorde" (ex.: xadrez, onde a pontuação é o resultado). */
   hideRecord?: boolean;
   online?: boolean;
@@ -35,6 +37,7 @@ export const GAMES: Game[] = [
     gradient: "linear-gradient(135deg,#345c4b,#33315a)",
     kind: "proprio",
     href: "/subestacao-zero",
+    fullPage: true,
     hideRecord: true,
     semMoedas: true,
     scoreLabel: "",
