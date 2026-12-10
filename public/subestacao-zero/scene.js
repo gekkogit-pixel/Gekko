@@ -56,7 +56,7 @@ const Arena = (() => {
     caseLife: 0.34,
     pistolReaction: 0.24,
     bodyCurrent: 0.27,
-    fallLife: 0.54,
+    fallLife: 0.88,
     hopTravel: 0.088,
     hopRest: 0.082,
     arcLife: 0.225,
@@ -674,14 +674,14 @@ const Arena = (() => {
     'L8 -35 L1 -27 L10 -19 L5 -12 L17 -4 M-4 -47 L10 -53 L14 -47 L30 -44 ' +
     'M1 -27 L-10 -23 L-7 -16 L-16 -9'
   );
-  function inkCurrent(e, p, progress) {
+  function inkCurrent(e, p, progress, blend = 'source-atop') {
     const ink = bodyInk;
     const end = project(e.x + e.discharge.dx, e.y + e.discharge.dy);
     const height = infectedHeight(e);
     ink.save();
     ink.translate(p.x, p.y);
     ink.scale((end.x < p.x ? -1 : 1) * height / 100, height / 100);
-    ink.globalCompositeOperation = 'source-atop';
+    ink.globalCompositeOperation = blend;
     const violet = e.discharge.chain;
     const reach = motion.matches ? 60 : Math.min(60, 9 + progress * 98);
     ink.beginPath();
@@ -700,45 +700,100 @@ const Arena = (() => {
     ink.stroke(currentPath);
     ink.restore();
   }
-  function infected(c, e, t, fall) {
+  const fallSheets = new Map();
+  function fallSheet(e) {
+    let kind = e.kind || (e.heavy ? 'heavy' : 'worker');
+    if (e.kind === 'rare') kind = 'rare-' + e.habitat;
+    else if (e.sector) kind = (e.major ? 'major-' : 'mini-') + (e.sector - 1);
+    if (!FallFrames[kind]) return null;
+    if (!fallSheets.has(kind)) {
+      const image = new Image();
+      image.src = 'quedas/' + kind + '.webp';
+      fallSheets.set(kind, { image, anchors: FallFrames[kind] });
+    }
+    return fallSheets.get(kind);
+  }
+  function fallen(c, b, t) {
+    const e = b.target;
+    const sheet = fallSheet(e);
+    const u = Math.max(0, b.age / b.duration);
+    const hit = e.finalImpact;
+    const dx = hit?.dx || 0, dy = hit?.dy || 0;
+    const hasDirection = Math.hypot(dx, dy) > 0.001;
+    const pushX = hasDirection ? dx : -(e.headingX || 0);
+    const pushY = hasDirection ? dy : -(e.headingY || 0);
+    const angle = Math.atan2(Math.abs(pushX), -pushY);
+    const row = Math.min(4, Math.round(angle * 4 / Math.PI));
+    const mirror = Math.abs(pushX) > 0.02 ? Math.sign(pushX) : Math.cos(b.seed) < 0 ? -1 : 1;
+    const p = project(b.x, b.y);
+    const size = e.kind === 'dynamo' ? 58 * 216 / 204 : infectedHeight(e);
+    const fade = Math.min(1, Math.max(0, (1 - u) / 0.24));
+    const electric = hit && hit === e.discharge;
+    const lead = electric ? 0.095 : 0.05;
+    if (u < lead || !sheet?.image.naturalWidth) {
+      c.save();
+      c.globalAlpha *= fade;
+      infected(c, e, t);
+      c.restore();
+      return;
+    }
+    const contact = 0.43;
+    let frame = 12;
+    if (!motion.matches) {
+      frame = u < contact
+        ? 1 + Math.floor(7 * (u - lead) / (contact - lead))
+        : Math.min(12, 8 + Math.floor((u - contact) * 24));
+    }
+    const w = sheet.image.naturalWidth / 13;
+    const h = sheet.image.naturalHeight / 5;
+    const anchor = (row * 13 + frame) * 2;
+    const unit = size / 64;
+    const x = sheet.anchors[anchor] * unit, y = sheet.anchors[anchor + 1] * unit;
+    c.save();
+    c.translate(p.x, p.y);
+    c.scale(mirror, 1);
+    c.globalAlpha *= fade;
+    c.drawImage(sheet.image, frame * w, row * h, w, h, x, y, w * unit, h * unit);
+    const shockAge = t - e.discharge?.at;
+    if (electric && shockAge >= 0 && shockAge < timing.bodyCurrent) {
+      bodyInk.save();
+      bodyInk.setTransform(1, 0, 0, 1, 0, 0);
+      bodyInk.clearRect(0, 0, bodyLayer.width, bodyLayer.height);
+      bodyInk.setTransform(2, 0, 0, 2, 112 - p.x * 2, 176 - p.y * 2);
+      inkCurrent(e, p, shockAge / timing.bodyCurrent, 'source-over');
+      bodyInk.globalCompositeOperation = 'destination-in';
+      bodyInk.drawImage(sheet.image, frame * w, row * h, w, h, p.x + x, p.y + y, w * unit, h * unit);
+      bodyInk.restore();
+      c.drawImage(bodyLayer, -56, -88, 112, 104);
+    }
+    if (!motion.matches && u >= contact && u < contact + 0.24) {
+      const dust = (u - contact) / 0.24;
+      const radius = size * (0.07 + 0.35 * dust);
+      c.translate(Math.sin(angle) * size * 0.62, -Math.cos(angle) * size * 0.44);
+      c.globalAlpha *= (1 - dust) ** 2 * 0.53;
+      c.fillStyle = '#c9c3a9';
+      for (let i = 0; i < 6; i++) {
+        const a = b.seed + i * 2.39996;
+        c.beginPath();
+        c.ellipse(Math.cos(a) * radius, Math.sin(a) * radius * 0.47 - 2 * Math.sin(dust * Math.PI),
+          0.6 + dust * 1.55, 0.45 + dust * 0.83, a, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    c.restore();
+  }
+  function infected(c, e, t) {
     const shotAge = t - e.pistolImpact?.at;
     const shockAge = t - e.discharge?.at;
     const kicked = shotAge >= 0 && shotAge < timing.pistolReaction;
     const charged = shockAge >= 0 && shockAge < timing.bodyCurrent;
-    if (!kicked && !charged && !fall) {
+    if (!kicked && !charged) {
       character(c, e, false, t);
       return;
     }
     const p = project(e.x, e.y);
     c.save();
     c.translate(p.x, p.y);
-    if (fall) {
-      const age = e.finalImpact ? t - e.finalImpact.at : fall.age;
-      const u = Math.max(0, Math.min(1, age / 0.25));
-      const settle = motion.matches ? 0 : u * u * (3 - 2 * u);
-      const hit = e.finalImpact;
-      const end = project(
-        e.x + (hit?.dx ?? -(e.headingX || 0)),
-        e.y + (hit?.dy ?? -(e.headingY || 0)),
-      );
-      const length = Math.hypot(end.x - p.x, end.y - p.y) || 1;
-      const dx = (end.x - p.x) / length, dy = (end.y - p.y) / length;
-      const electric = !!hit && hit === e.discharge;
-      const height = infectedHeight(e);
-      c.globalAlpha *= Math.min(1, (fall.duration - fall.age) / 0.21);
-      c.fillStyle = '#24382f48';
-      c.beginPath();
-      c.ellipse(
-        dx * height * settle * (electric ? 0.15 : 0.5), 1 + dy * settle * 3,
-        height * (0.22 + settle * Math.abs(dx) * 0.18), 2.8, 0, 0, Math.PI * 2,
-      );
-      c.fill();
-      if (!motion.matches) {
-        c.translate(dx * settle * (electric ? 2 : 7), dy * settle * (electric ? 1 : 4));
-        c.scale(1 + settle * 0.06, 1 - settle * (electric ? 0.73 : 0.43 + 0.34 * Math.abs(dy)));
-        c.rotate(dx * settle * (electric ? 0.48 : 1.16));
-      }
-    }
     if (kicked && !motion.matches) {
       const u = shotAge / timing.pistolReaction;
       const force = 3.1 * Math.sin(u * 5.2) * Math.exp(-4.8 * u) *
@@ -750,12 +805,12 @@ const Arena = (() => {
       c.translate(x * 1.5, y * 1.4);
       c.transform(1, 0, -x * 0.24, 1 - force * 0.055 - y * 0.12, 0, 0);
     }
-    if (charged || fall) {
+    if (charged) {
       bodyInk.setTransform(1, 0, 0, 1, 0, 0);
       bodyInk.clearRect(0, 0, bodyLayer.width, bodyLayer.height);
       bodyInk.setTransform(2, 0, 0, 2, 112 - p.x * 2, 176 - p.y * 2);
       character(bodyInk, e, false, t);
-      if (charged) inkCurrent(e, p, shockAge / timing.bodyCurrent);
+      inkCurrent(e, p, shockAge / timing.bodyCurrent);
       c.drawImage(bodyLayer, -56, -88, 112, 104);
     } else {
       c.translate(-p.x, -p.y);
@@ -945,6 +1000,20 @@ const Arena = (() => {
     }
     c.restore();
   }
+  const coinArt = new Image();
+  coinArt.src = 'moeda-da-subestacao.webp';
+  function coin(c, x, y, size, turns) {
+    if (!coinArt.naturalWidth) {
+      c.fillStyle = '#ffd269';
+      c.beginPath();
+      c.arc(x, y, size * 0.40, 0, Math.PI * 2);
+      c.fill();
+      return;
+    }
+    const cell = coinArt.naturalHeight;
+    const frame = Math.round(turns * 32) & 31;
+    c.drawImage(coinArt, frame * cell, 0, cell, cell, x - size / 2, y - size / 2, size, size);
+  }
   function drawDrop(c, drop) {
     const p = project(drop.x, drop.y);
     const flying = drop.fromX !== undefined && drop.life > 17.6 && !motion.matches;
@@ -966,34 +1035,15 @@ const Arena = (() => {
     c.lineJoin = 'round';
     c.lineWidth = 1.5;
     if (drop.kind === 'gold') {
+      const phase = drop.x * 1.7 + drop.y * 0.81;
+      let turns = 0.0625;
+      if (!motion.matches) turns += flying
+        ? (progress - 1) * 1.25 : 0.038 * Math.sin(drop.life * 1.8 + phase);
       if (drop.treasure) {
-        c.fillStyle = '#c48e3a';
-        c.strokeStyle = '#574125';
-        for (const dx of [-5, 5]) {
-          c.beginPath();
-          c.ellipse(dx, 3, 5.1, 5.8, dx * 0.055, 0, 2 * Math.PI);
-          c.fill();
-          c.stroke();
-        }
+        coin(c, 3.8, 1.5, 16.5, turns + 0.09);
+        coin(c, -3.1, 1, 17, turns - 0.045);
       }
-      c.fillStyle = '#a56835';
-      c.strokeStyle = '#594c38';
-      c.beginPath();
-      c.ellipse(0.6, 0.8, 6.5, 7.2, 0.15, 0, Math.PI * 2);
-      c.fill();
-      c.stroke();
-      c.fillStyle = '#f7c45f';
-      c.beginPath();
-      c.ellipse(-0.5, -0.4, 5.8, 6.5, 0.15, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = '#fff0ae';
-      c.beginPath();
-      c.moveTo(-0.5, -4.2);
-      c.lineTo(2.1, -0.5);
-      c.lineTo(-0.4, 3.6);
-      c.lineTo(-2.8, -0.3);
-      c.closePath();
-      c.fill();
+      coin(c, 0, drop.treasure ? -2.9 : 0, drop.treasure ? 18.5 : 19, turns);
     } else if (drop.kind === 'heart') {
       c.beginPath();
       c.moveTo(0, 6.5);
@@ -1206,23 +1256,13 @@ const Arena = (() => {
       c.ellipse(0, 0, 19, 8, 0, 0, Math.PI * 2);
       c.stroke();
     } else {
-      c.fillStyle = '#ffe4a6';
       for (let i = 0; i < 16; i++) {
         const angle = b.seed + i * 2.39996,
           distance = (20 + (i % 5) * 6) * (1 - (1 - u) ** 2);
         const height = (22 + (i % 4) * 6) * 4 * u * (1 - u);
         const x = Math.cos(angle) * distance,
           y = Math.sin(angle) * distance * 0.44 - height;
-        const width = (2.3 + (i % 3) * 0.48) * (0.3 + 0.7 * Math.abs(Math.cos(i + u * 9)));
-        c.beginPath();
-        c.ellipse(x, y, width, 3.2, i * 0.17, 0, Math.PI * 2);
-        c.fillStyle = i % 3 ? '#f9c358' : '#ffdc85';
-        c.fill();
-        c.lineWidth = 0.85;
-        c.strokeStyle = '#96632c';
-        c.stroke();
-        c.fillStyle = '#fff0bb';
-        c.fillRect(x - width * 0.55, y - 1.9, Math.max(0.7, width * 0.65), 1);
+        coin(c, x, y, 8.2 + i % 3, i * 0.37 + u * (1.15 + (i % 3) * 0.18));
       }
     }
     c.restore();
@@ -1232,14 +1272,13 @@ const Arena = (() => {
       treasureBurst(c, b);
       return;
     }
-    const falling = b.kind === 'fall';
-    const age = falling ? b.age - 0.24 : b.age;
-    if (age < 0 || (falling && motion.matches)) return;
+    const age = b.age;
+    if (age < 0) return;
     const p = project(b.target?.x ?? b.x, b.target?.y ?? b.y),
-      u = age / (falling ? b.duration - 0.24 : b.duration),
+      u = age / b.duration,
       electric = b.kind === 'spark';
     c.save();
-    c.translate(p.x, p.y - (falling ? 2 : camera.aimHeight));
+    c.translate(p.x, p.y - camera.aimHeight);
     c.globalAlpha = 1 - u;
     if (b.kind === 'chip') {
       const ahead = project(b.x + b.dx, b.y + b.dy);
@@ -1277,15 +1316,14 @@ const Arena = (() => {
       c.globalAlpha = (1 - u) ** 2 * 0.72;
     }
     if (!motion.matches) {
-      const debris = falling ? 8 : 4;
-      for (let i = 0; i < debris; i++) {
+      for (let i = 0; i < 4; i++) {
         const a = b.seed + i * 2.39996,
-          r = (falling ? 14 : 18) * Math.sqrt(u) * (0.55 + (i % 3) * 0.22);
+          r = 18 * Math.sqrt(u) * (0.55 + (i % 3) * 0.22);
         const x = Math.cos(a) * r,
           y = Math.sin(a) * r * 0.69 - Math.sin(Math.PI * u) * 5;
-        c.fillStyle = falling ? (i % 2 ? '#6c806d' : '#425a58') : (b.chain ? '#e0c9ff' : '#b4f9ee');
+        c.fillStyle = b.chain ? '#e0c9ff' : '#b4f9ee';
         c.beginPath();
-        c.ellipse(x, y, falling ? 1.8 : 1.5, falling ? 1.25 : 0.85, a, 0, 2 * Math.PI);
+        c.ellipse(x, y, 1.5, 0.85, a, 0, 2 * Math.PI);
         c.fill();
       }
     }
@@ -1524,8 +1562,7 @@ const Arena = (() => {
     if (state) {
       for (const b of state.bursts) {
         if (b.kind !== 'fall') continue;
-        infected(ctx, b.target, t, b);
-        burstEffect(ctx, b);
+        fallen(ctx, b, t);
       }
       for (const drop of state.drops) drawDrop(ctx, drop);
       Station.overloadZones(ctx, camera, state.overloads, motion.matches);
@@ -1542,7 +1579,10 @@ const Arena = (() => {
       .sort((a, b) => a.y - b.y);
     for (const e of actors) {
       if (e.index !== undefined) character(ctx, e, true, t);
-      else infected(ctx, e, t);
+      else {
+        if (state) fallSheet(e);
+        infected(ctx, e, t);
+      }
     }
     if (state) {
       if (state.boss?.hp > 0 && state.boss.plate)
@@ -1627,6 +1667,8 @@ const Arena = (() => {
     project,
     pointerPosition,
     setSector(index) {
+      if (index !== previewSector) fallSheets.clear();
+      fallSheet({ kind: 'worker' });
       previewSector = index;
       GuardianArt.warm(index);
     },

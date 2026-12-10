@@ -1722,7 +1722,9 @@
       dy: source ? y - source.y : 0,
       age: -delay,
       chain,
-      duration: kind === 'fall' ? Arena.timing.fallLife : 0.32,
+      duration: kind === 'fall'
+        ? Arena.timing.fallLife * (target.heavy || target.major || target.kind === 'roller' ? 1.2 : 1)
+        : 0.32,
       seed: Math.random() * 6.28,
     });
   }
@@ -2059,7 +2061,7 @@
     for (let i = game.enemies.length - 1; i >= 0; i--) {
       const e = game.enemies[i];
       if (e.hp <= 0) {
-        burst(e.x, e.y, 'fall', e);
+        burst(e.x, e.y, 'fall', e, null, Math.max(0, (e.finalImpact?.at ?? clock) - clock));
         game.enemies.splice(i, 1);
         game.kills++;
         if (!game.training) {
