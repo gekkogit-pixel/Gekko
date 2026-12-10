@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#111817" />
     <title>Subestação Zero · Arcade</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=mira-mouse" />
+    <link rel="stylesheet" href="style.css?v=visao-de-cima" />
     <link rel="preload" as="image" href="turma-chibi.webp?v=1" />
     <link rel="preload" as="image" href="poses-direcionais.webp" />
     <link rel="preload" as="image" href="piso-esmaltado.webp" />
@@ -21,9 +21,9 @@
     <script defer src="station.js?v=campanha"></script>
     <script defer src="transformador.js?v=impactos"></script>
     <script defer src="wardrobe.js?v=forja"></script>
-    <script defer src="scene.js?v=mira-mouse"></script>
+    <script defer src="scene.js?v=visao-de-cima"></script>
     <script defer src="encounters.js?v=jornadas"></script>
-    <script defer src="game.js?v=mira-mouse"></script>
+    <script defer src="game.js?v=visao-de-cima"></script>
   </head>
   <body>
     <main id="cabinet">
@@ -31,14 +31,6 @@
         <a class="brand" href="/" aria-label="Voltar ao catálogo de jogos">
           <i class="arcade-mark" aria-hidden="true">‹</i><span>JOGAÇO</span>
         </a>
-        <div class="cameras" role="group" aria-label="Câmera da arena">
-          <button type="button" data-camera="superior" aria-pressed="false">
-            <i aria-hidden="true"></i>De cima
-          </button>
-          <button type="button" data-camera="isometrica" aria-pressed="true">
-            <i aria-hidden="true"></i>Isométrica
-          </button>
-        </div>
         <div class="utility">
           <button id="sound" aria-label="Desativar som" aria-pressed="true">
             <span class="sound-icon">◖))</span><span class="full-label">Som ligado</span></button
@@ -50,7 +42,7 @@
       <div class="bezel">
         <div class="screen" id="screen">
           <div id="view">
-            <canvas id="arena" aria-label="Arena isométrica da Subestação Zero" role="img"></canvas>
+            <canvas id="arena" aria-label="Subestação Zero · vista de cima" role="img"></canvas>
           </div>
           <div id="home">
             <div class="intro">

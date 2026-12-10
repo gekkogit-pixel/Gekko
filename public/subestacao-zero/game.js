@@ -88,7 +88,6 @@
     el('pause').hidden = next !== 'play';
     el('touch').hidden = next !== 'play' || !touchDevice;
     el('overlay').hidden = ['play', 'home'].includes(next);
-    for (const button of cameraButtons) button.disabled = !['play', 'home'].includes(next);
     el('help').disabled = !['play', 'home', 'pause'].includes(next);
     const labels = {
       home: 'SISTEMA PRONTO',
@@ -219,7 +218,6 @@
     el('modalBtns').querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
     el('overlay').querySelector('section').scrollTop = 0;
   }
-  const cameraButtons = [...document.querySelectorAll('[data-camera]')];
   const params = new URLSearchParams(window.location.search);
   const modes = Balance.difficulties;
   const modeKeys = Object.keys(modes);
@@ -227,7 +225,6 @@
   let difficulty = Object.hasOwn(modes, requestedMode) ? requestedMode : 'facil';
   let mapProgress = '';
   const progressStamp = () => modeKeys.map((key) => Campaign.cleared(key)).join('/');
-  const initialView = params.get('vista');
   let waveThreeTest = params.get('teste') === 'onda3';
   const trialParam = Number(params.get('treino'));
   let training =
@@ -246,10 +243,7 @@
     Arena.setSector(selected);
     el('arenaLabel').textContent =
       'FASE ' + waveNumber(selected + 1) + ' / ' + sector.name.toUpperCase();
-    el('arena').setAttribute(
-      'aria-label',
-      sector.name + (view === 'superior' ? ' · vista de cima' : ' · vista isométrica'),
-    );
+    el('arena').setAttribute('aria-label', sector.name + ' · vista de cima');
     if (waveThreeTest) {
       el('health').firstChild.textContent = '03 ';
       document.querySelector('#home .kicker').textContent = journeyLabel() + ' · Teste da onda 03';
@@ -953,6 +947,7 @@
     if (!training) selected = Math.min(Campaign.sectors.length - 1, Campaign.cleared(difficulty));
     const url = new URL(location.href);
     url.searchParams.set('jornada', slot);
+    url.searchParams.delete('vista');
     if (!initial) {
       url.searchParams.delete('base');
       url.searchParams.delete('espaco');
@@ -986,26 +981,6 @@
     )
       Campaign.refresh();
   });
-  let view = initialView === 'superior' ? 'superior' : 'isometrica';
-  function selectCamera(name, updateUrl = true) {
-    view = name;
-    Arena.setCamera(view);
-    for (const button of cameraButtons)
-      button.setAttribute('aria-pressed', String(button.dataset.camera === view));
-    el('arena').setAttribute(
-      'aria-label',
-      Campaign.sectors[selected].name +
-        (view === 'superior' ? ' · vista de cima' : ' · vista isométrica'),
-    );
-    if (updateUrl && location.protocol !== 'file:') {
-      const url = new URL(location.href);
-      url.searchParams.set('vista', view);
-      history.replaceState(history.state, '', url);
-    }
-    Arena.render(game, clock);
-  }
-  for (const button of cameraButtons) button.onclick = () => selectCamera(button.dataset.camera);
-  selectCamera(view, false);
   function start() {
     if (!ready || (!training && selected > Campaign.cleared(difficulty))) return;
     initAudio();
@@ -1083,7 +1058,7 @@
     }
     nextWave();
     if (waveThreeTest) {
-      // Stage two real wave-three packs for the camera comparison. Both count towards the wave.
+      // Stage two packs so the wave-three test starts with enemies in the arena.
       for (let group = 0; group < 2; group++) {
         const first = game.enemies.length;
         spawn();
@@ -1188,7 +1163,6 @@
         'PC · Mova com WASD. Mire com o mouse e segure o botão esquerdo ou Espaço para atirar. E lança espuma onde você aponta.',
         'Só no teclado · Mova para apontar e use Espaço para atirar. A assistência de mira cobre até 18° para cada lado. No Solo, as setas também movem.',
         'Dupla · P1 usa WASD, mouse ou Espaço para o tiro, e E para espuma. P2 usa as setas, Enter para disparar e Shift direito para espuma.',
-        'Câmera · Escolha De cima ou Isométrica no topo. A tecla V também alterna durante a partida.',
         'No toque · Aponte com o direcional, segure Tiro ou Choque e toque em Espuma.',
         'Os portões acesos anunciam a horda. Na subestação, as descargas começam na quarta onda. Nos outros setores, a armadilha local marca o chão antes de agir.',
         'Cada jogador escolhe uma melhoria por onda. Você recupera um ponto de integridade ao entrar nas ondas 3, 5, 7 e 9.',
@@ -1695,26 +1669,21 @@
       : 5.6 + kit.shockRange;
   }
   function aim(p, range) {
-    // Test the angle in the visible arena. The isometric projection compresses its vertical axis.
-    const origin = Arena.project(p.x, p.y);
-    const ahead = Arena.project(p.x + p.headingX, p.y + p.headingY);
-    const dx = ahead.x - origin.x,
-      dy = ahead.y - origin.y;
-    const threshold = Math.hypot(dx, dy) * minAimCosine;
+    const { headingX: dx, headingY: dy } = p;
+    const length = Math.hypot(dx, dy) || 1;
+    const threshold = length * minAimCosine;
     let e = null;
     let closest = range;
     for (const enemy of game.enemies) {
       if (enemy.hp <= 0) continue;
       const d = distance(p, enemy);
       if (!d || d > closest) continue;
-      const target = Arena.project(enemy.x, enemy.y);
-      const tx = target.x - origin.x,
-        ty = target.y - origin.y;
-      if (dx * tx + dy * ty < threshold * Math.hypot(tx, ty)) continue;
+      const tx = enemy.x - p.x,
+        ty = enemy.y - p.y;
+      if (dx * tx + dy * ty < threshold * d) continue;
       e = enemy;
       closest = d;
     }
-    const length = Math.hypot(p.headingX, p.headingY) || 1;
     return {
       e,
       point: e || {
@@ -1957,12 +1926,11 @@
     const m = Math.max(1, Math.hypot(sx, sy));
     sx /= m;
     sy /= m;
-    const velocity = Arena.movement(sx, sy);
     if ((!a || !mouse.active) && Math.hypot(sx, sy) > 0.1) {
-      p.headingX = velocity.x;
-      p.headingY = velocity.y;
+      p.headingX = sx;
+      p.headingY = sy;
     }
-    return velocity;
+    return { x: sx, y: sy };
   }
   function pointWithMouse(p) {
     const point = Arena.pointerPosition(game, mouse.x, mouse.y);
@@ -2246,16 +2214,6 @@
   window.addEventListener('keydown', (ev) => {
     if (state === 'upgrade' && ev.repeat && (ev.code === 'Enter' || ev.code === 'Space')) {
       ev.preventDefault();
-      return;
-    }
-    if (
-      (state === 'play' || state === 'home') &&
-      ev.code === 'KeyV' &&
-      !ev.ctrlKey &&
-      !ev.metaKey &&
-      !ev.altKey
-    ) {
-      if (!ev.repeat) selectCamera(view === 'superior' ? 'isometrica' : 'superior');
       return;
     }
     if (state === 'play') {

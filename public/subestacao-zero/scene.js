@@ -3,43 +3,19 @@ const Arena = (() => {
   const cols = 18,
     rows = 13,
     tile = 22;
-  const cameras = {
-    isometrica: {
-      width: 606,
-      height: 356,
-      relief: 1,
-      project: (x, y) => ({ x: 258 + (x - y) * 17, y: 63 + (x + y) * 8 }),
-      unproject(x, y) {
-        const across = (x - 258) / 17;
-        const depth = (y - 63) / 8;
-        return { x: (depth + across) / 2, y: (depth - across) / 2 };
-      },
-      movement: (x, y) => ({ x: (x + y) * Math.SQRT1_2, y: (y - x) * Math.SQRT1_2 }),
-      horizontal: (dx, dy) => dx - dy,
-      depth: (e) => e.x + e.y,
-      foamWidth: Math.SQRT2 * 17,
-      foamHeight: Math.SQRT2 * 8,
-      aimHeight: 14,
-    },
-    superior: {
-      width: 480,
-      height: 368,
-      relief: 0.18,
-      project: (x, y) => ({ x: 42 + x * tile, y: 46 + y * tile }),
-      unproject: (x, y) => ({ x: (x - 42) / tile, y: (y - 46) / tile }),
-      movement: (x, y) => ({ x, y }),
-      horizontal: (dx) => dx,
-      depth: (e) => e.y,
-      foamWidth: tile,
-      foamHeight: tile,
-      aimHeight: 10,
-    },
+  const camera = {
+    width: 480,
+    height: 368,
+    relief: 0.18,
+    project: (x, y) => ({ x: 42 + x * tile, y: 46 + y * tile }),
+    unproject: (x, y) => ({ x: (x - 42) / tile, y: (y - 46) / tile }),
+    aimHeight: 10,
   };
+  const spriteScale = 0.88;
   const canvas = document.querySelector('#arena'),
     ctx = canvas.getContext('2d');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let camera = cameras.isometrica,
-    scale = 1,
+  let scale = 1,
     left = 0,
     top = 0,
     viewport;
@@ -49,7 +25,7 @@ const Arena = (() => {
   const landmarks = new Image();
   let previewSector = 0;
   function refreshRooms() {
-    for (const view of Object.values(cameras)) view.scene = null;
+    camera.scene = null;
   }
   surface.onload = machinery.onload = landmarks.onload = refreshRooms;
   landmarks.src = 'setores.webp';
@@ -281,11 +257,10 @@ const Arena = (() => {
   function bodySector(actor, angle) {
     const eighth = Math.PI / 4;
     const previous = actor.bodySector;
-    if (actor.bodyView === camera && previous !== undefined) {
+    if (previous !== undefined) {
       const delta = angle - previous * eighth;
       if (Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) < eighth * 0.59) return previous;
     }
-    actor.bodyView = camera;
     return (actor.bodySector = (Math.round(angle / eighth) + 8) % 8);
   }
   const toolImages = {};
@@ -474,7 +449,7 @@ const Arena = (() => {
     else if (e.kind === 'dynamo') size = 59;
     else if (e.kind === 'runner') size = 42;
     else if (e.kind === 'ram') size = 39;
-    return size * (camera === cameras.superior ? 0.88 : 1);
+    return size * spriteScale;
   }
   function rareBody(c, e, p, viewName, facing) {
     const back = viewName === 'back' || viewName === 'rearDiagonal';
@@ -569,8 +544,7 @@ const Arena = (() => {
     const pose =
       animal ||
       (elite ? (brace ? eliteBodies.brace : elite) : (bodies[viewName] ?? bodies.frontDiagonal));
-    const overhead = camera === cameras.superior;
-    const height = hero ? 44 * (overhead ? 0.88 : 1) : infectedHeight(e),
+    const height = hero ? 44 * spriteScale : infectedHeight(e),
       scale = height / 224;
     const frame = animal ? Number(roller) : elite ? Number(boss) : hero ? e.index : e.heavy ? 3 : 2,
       rig = pose.rigs[frame];
@@ -620,7 +594,7 @@ const Arena = (() => {
     if (hero || e.hp > 0) {
       c.fillStyle = '#14272d55';
       c.beginPath();
-      c.ellipse(p.x + 1, p.y + 0.7, shadowRadius, overhead ? 4 : 3.1, 0, 0, Math.PI * 2);
+      c.ellipse(p.x + 1, p.y + 0.7, shadowRadius, 4, 0, 0, Math.PI * 2);
       c.fill();
       c.fillStyle = '#14272d45';
       c.beginPath();
@@ -799,7 +773,7 @@ const Arena = (() => {
     let previous;
     for (const p of players) {
       const point = project(p.x, p.y);
-      const height = 44 * (camera === cameras.superior ? 0.88 : 1) * (p.hp ? 1 : 0.72);
+      const height = 44 * spriteScale * (p.hp ? 1 : 0.72);
       const color = p.index ? '#a8edf2' : '#ffce83';
       const name = playing && players.length > 1 ? 'P' + (p.index + 1) : '';
       const tag = p.hp ? name : (name + ' SOS').trim();
@@ -875,7 +849,7 @@ const Arena = (() => {
       previous = { x, y, width, h };
     }
   }
-  // Cache the translucent foam and its highlights once for every pool and camera.
+  // Cache the translucent foam and reuse it for every pool.
   const foamStamp = document.createElement('canvas');
   foamStamp.width = foamStamp.height = 256;
   {
@@ -932,8 +906,8 @@ const Arena = (() => {
     c.scale(spread, spread);
     c.translate(-p.x, -p.y);
     c.globalAlpha = 0.82 * Math.min(1, f.life / 0.65);
-    const rx = f.r * camera.foamWidth,
-      ry = f.r * camera.foamHeight;
+    const rx = f.r * tile,
+      ry = rx;
     c.drawImage(foamStamp, p.x - rx, p.y - ry, 2 * rx, 2 * ry);
     if (!motion.matches && f.sourceX !== undefined && age >= 0.19 && age < 0.48) {
       const u = (age - 0.19) / 0.29;
@@ -1461,7 +1435,6 @@ const Arena = (() => {
     backdropSector = sector.index;
   }
   new ResizeObserver(resize).observe(canvas);
-  const touchCamera = matchMedia('(any-pointer: coarse)');
   function frame(state) {
     if (!viewport) resize();
     const w = canvas.width,
@@ -1477,24 +1450,6 @@ const Arena = (() => {
     if (!home && camera.width * scale > w) {
       const p = project(state.players[0].x, state.players[0].y);
       left = Math.min(0, Math.max(w - camera.width * scale, w / 2 - p.x * scale));
-    }
-    if (
-      !home &&
-      camera === cameras.isometrica &&
-      (touchCamera.matches || navigator.maxTouchPoints > 0)
-    ) {
-      // Fit the gates in landscape. In portrait keep them in frame while following the operator.
-      const portrait = viewport.height > viewport.width;
-      const playerX = project(state.players[0].x, state.players[0].y).x;
-      const near = Math.min(143, playerX - 24);
-      const far = Math.max(465, playerX + 24);
-      const span = portrait && !state.boss ? Math.max(362, far - near) : 548;
-      scale = Math.min(w / span, h / 291);
-      const half = w / (scale * 2);
-      const center =
-        portrait && !state.boss ? Math.max(far - half, Math.min(near + half, playerX)) : 301;
-      left = w / 2 - scale * center;
-      top = h / 2 - scale * 169;
     }
   }
   function pointerPosition(state, clientX, clientY) {
@@ -1584,7 +1539,7 @@ const Arena = (() => {
     if (state) Station.attackZones(ctx, camera, state.enemies, motion.matches);
     const actors = world.enemies
       .concat(world.players)
-      .sort((a, b) => camera.depth(a) - camera.depth(b));
+      .sort((a, b) => a.y - b.y);
     for (const e of actors) {
       if (e.index !== undefined) character(ctx, e, true, t);
       else infected(ctx, e, t);
@@ -1607,7 +1562,6 @@ const Arena = (() => {
     c.clearRect(0, 0, canvas.width, canvas.height);
     if (!bodies.frontDiagonal) return;
     const a = back ? -Math.PI * 0.5 : Math.PI * 0.26;
-    const dir = camera.movement(Math.cos(a), Math.sin(a));
     const origin = project(0, 0);
     for (const [i, outfit] of outfits.entries()) {
       c.save();
@@ -1618,7 +1572,7 @@ const Arena = (() => {
         c.textAlign = 'center';
         c.fillText('P' + (i + 1), 0, 13);
       }
-      const zoom = (canvas.height - 26) / (camera === cameras.superior ? 39 : 44);
+      const zoom = (canvas.height - 26) / 39;
       c.scale(zoom, zoom);
       c.translate(-origin.x, -origin.y);
       character(
@@ -1630,8 +1584,8 @@ const Arena = (() => {
           hp: 5,
           weapon: Balance.weapons.pistol,
           outfit,
-          headingX: dir.x,
-          headingY: dir.y,
+          headingX: Math.cos(a),
+          headingY: Math.sin(a),
         },
         true,
         0,
@@ -1672,15 +1626,9 @@ const Arena = (() => {
     rows,
     project,
     pointerPosition,
-    setCamera(name) {
-      camera = cameras[name];
-    },
     setSector(index) {
       previewSector = index;
       GuardianArt.warm(index);
-    },
-    movement(x, y) {
-      return camera.movement(x, y);
     },
   };
 })();

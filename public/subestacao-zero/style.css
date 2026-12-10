@@ -72,71 +72,17 @@ a.brand {
   color: inherit;
   text-decoration: none;
 }
-.cameras {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  background: #152019;
-  border: 1px solid #526452;
-  border-radius: 5px;
-  padding: 3px;
-}
-.cameras button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 700;
-  color: #bacbbf;
-  background: transparent;
-  border-radius: 3px;
-  padding: 7px 12px;
-}
-.cameras button[aria-pressed='true'] {
-  background: #a9f2b8;
-  color: #11251a;
-}
-.cameras button:not([aria-pressed='true']):hover {
-  background: #344439;
-}
-.cameras i {
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  border: 1.5px solid currentColor;
-}
-.cameras button[data-camera='isometrica'] i {
-  transform: scaleY(0.65) rotate(45deg);
-}
 @media (max-width: 620px) {
   .brand span {
     display: none;
-  }
-  .cameras button {
-    padding: 8px 7px;
-    gap: 5px;
-    font-size: 13px;
   }
   .utility {
     gap: 4px;
   }
 }
 @media (max-width: 365px) {
-  header .brand,
-  .cameras i {
-    display: none;
-  }
   header .utility {
     gap: 3px;
-  }
-}
-@media (max-height: 550px) and (orientation: landscape) {
-  .cameras {
-    padding: 1px;
-  }
-  .cameras button {
-    padding: 4px 8px;
   }
 }
 .utility {
