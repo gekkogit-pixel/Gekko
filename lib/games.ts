@@ -28,6 +28,22 @@ export type Game = {
 
 export const GAMES: Game[] = [
   {
+    slug: "arena-survival",
+    title: "Arena Survival",
+    description: "Enfrente hordas de criaturas e sobreviva à arena.",
+    howTo: "Use WASD para mover, o mouse para mirar e atacar, Espaço para esquivar e Tab para escolher melhorias.",
+    category: "Ação",
+    emoji: "⚔️",
+    gradient: "linear-gradient(135deg,#345c3b,#927245)",
+    kind: "proprio",
+    href: "/arena-survival.html",
+    fullPage: true,
+    hideRecord: true,
+    semMoedas: true,
+    scoreLabel: "",
+    coinsFor: () => 0,
+  },
+  {
     slug: "brumavale",
     title: "Brumavale",
     description: "Defenda os caminhos da floresta construindo torres e comandando seu herói.",
