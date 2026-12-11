@@ -1,5 +1,48 @@
 // World-space direction opposite the sun in the upper-left.
-const SUN_SHADOW = { x: .86, y: 1, color: '#213322' };
+const SUN_SHADOW = { x: 1, y: 1, color: '#213322' };
+
+// Each vertex records a point on the ground and the height above it.
+// Rotate the sunlight into object space so rotating a building never rotates the sun.
+function structureShadowPath(volumes, angle=0, openRoofs=[]) {
+  const cos=Math.cos(angle),sin=Math.sin(angle);
+  const dx=SUN_SHADOW.x*cos+SUN_SHADOW.y*sin,dy=SUN_SHADOW.y*cos-SUN_SHADOW.x*sin;
+  const outline=new Path2D();
+  function face(points){
+    let area=0;
+    for(let i=0;i<points.length;i++){
+      const a=points[i],b=points[(i+1)%points.length];
+      area+=a[0]*b[1]-b[0]*a[1];
+    }
+    if(area<0) points=points.slice().reverse();
+    outline.moveTo(...points[0]);
+    for(let i=1;i<points.length;i++)outline.lineTo(...points[i]);
+    outline.closePath();
+  }
+  for(const volume of volumes){
+    const foot=volume.map(([x,y])=>[x,y]);
+    const top=volume.map(([x,y,h])=>[x+dx*h,y+dy*h]);
+    face(top);
+    for(let i=0;i<foot.length;i++){
+      const j=(i+1)%foot.length;
+      face([foot[i],foot[j],top[j],top[i]]);
+    }
+  }
+  for(const roof of openRoofs)face(roof.map(([x,y,h])=>[x+dx*h,y+dy*h]));
+  return outline;
+}
+function paintStructureShadow(ctx, volumes, angle=0, openRoofs=[]) {
+  const outline=structureShadowPath(volumes,angle,openRoofs);
+  ctx.save();
+  // Feather the distant edge just enough to sit on grass or sand at race zoom.
+  ctx.filter='blur(1.4px)';
+  ctx.fillStyle=serpentina?'rgba(83,53,51,.35)':'rgba(29,45,37,.38)';
+  ctx.fill(outline);
+  ctx.restore();
+}
+
+function roofFootprint(left, back, right, front, rearHeight, frontHeight=rearHeight) {
+  return [[left,back,rearHeight],[right,back,rearHeight],[right,front,frontHeight],[left,front,frontHeight]];
+}
 
 function castShadow(ctx, height, silhouette, opacity = .42) {
   ctx.save();
@@ -10,27 +53,50 @@ function castShadow(ctx, height, silhouette, opacity = .42) {
   ctx.restore();
 }
 
-function paintShortcutRails(ctx){
+function paintTrackBarriers(ctx){
   ctx.save();
   ctx.lineCap='round';
   ctx.lineJoin='round';
-  for(const points of shortcutRails){
-    ctx.beginPath();
-    ctx.moveTo(...points[0]);
-    for(const point of points.slice(1)) ctx.lineTo(...point);
-    ctx.strokeStyle='#213c27';
-    ctx.lineWidth=14;
-    ctx.stroke();
-    ctx.strokeStyle='#9eaa9b';
-    ctx.lineWidth=9;
-    ctx.stroke();
-    ctx.strokeStyle='#e2ded1';
+  for(const points of trackBarriers.paths){
+    const wall=new Path2D();
+    wall.moveTo(points[0].x,points[0].y);
+    for(const p of points.slice(1)) wall.lineTo(p.x,p.y);
+    castShadow(ctx,5,shade=>{
+      shade.strokeStyle=SUN_SHADOW.color;
+      shade.lineWidth=trackWallWidth;
+      shade.stroke(wall);
+    });
+    ctx.strokeStyle='#83877b';
+    ctx.lineWidth=trackWallWidth;
+    ctx.stroke(wall);
+    ctx.strokeStyle='#a6aaa0';
+    ctx.lineWidth=7;
+    ctx.stroke(wall);
+    ctx.save();
+    ctx.translate(-1,-1);
+    ctx.strokeStyle='#dbd9c8';
     ctx.lineWidth=3;
-    ctx.stroke();
-    for(const [x,y] of points){
-      ctx.fillStyle='#596354';
-      ctx.fillRect(x-3,y-4,6,8);
+    ctx.stroke(wall);
+    ctx.restore();
+
+    // Small joints in the concrete caps, spaced by distance along the wall.
+    let untilJoint=18;
+    ctx.strokeStyle='#73796e';
+    ctx.lineWidth=1;
+    ctx.beginPath();
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i];
+      const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
+      const nx=-dy/length,ny=dx/length;
+      while(untilJoint<length){
+        const t=untilJoint/length,x=a.x+t*dx,y=a.y+t*dy;
+        ctx.moveTo(x+nx*3,y+ny*3);
+        ctx.lineTo(x-nx*3,y-ny*3);
+        untilJoint+=24;
+      }
+      untilJoint-=length;
     }
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -53,10 +119,10 @@ function paintCircuit(ctx,startingSlots=[]) {
   strokeTrack('#a5a17c', roadWidth + 5);
   strokeTrack('#ded5ae', roadWidth + 1);
 
-  const asphalt = ctx.createLinearGradient(130, 0, 1060, 700);
-  asphalt.addColorStop(0, '#566062');
-  asphalt.addColorStop(.42, '#51595b');
-  asphalt.addColorStop(1, '#495456');
+  const asphalt = serpentina?ctx.createLinearGradient(0,0,W,H):ctx.createLinearGradient(130,0,1060,700);
+  asphalt.addColorStop(0, helix?'#354555':serpentina?'#60585d':'#566062');
+  asphalt.addColorStop(.42, helix?'#374655':serpentina?'#665e61':'#51595b');
+  asphalt.addColorStop(1, helix?'#303f50':serpentina?'#4c4d56':'#495456');
   strokeTrack(asphalt, roadWidth - 4);
 
   // Put the painted kerbs just inside the playable circuit.
@@ -81,7 +147,7 @@ function paintCircuit(ctx,startingSlots=[]) {
     ctx.lineWidth = 6;
     ctx.strokeStyle = '#e7d9b7';
     ctx.stroke(kerbs);
-    ctx.strokeStyle = '#c25d46';
+    ctx.strokeStyle = destination?districtPalette.kerb:basalt?'#cb844c':serpentina?'#268077':'#c25d46';
     ctx.setLineDash([11, 11]);
     ctx.stroke(kerbs);
     ctx.setLineDash([]);
@@ -89,7 +155,7 @@ function paintCircuit(ctx,startingSlots=[]) {
 
   // Trace the two verges where they cross the river. Railings stay parallel
   // to traffic, and the road surface continues uninterrupted over the water.
-  for (const side of [-1,1]) {
+  for (const side of (destination||grandPrix||basalt||helix)?[]:[-1,1]) {
     let run = [];
     function rail() {
       if (run.length < 2) { run=[]; return; }
@@ -114,7 +180,9 @@ function paintCircuit(ctx,startingSlots=[]) {
     rail();
   }
   ctx.save();
-  ctx.translate(grid.x-600,grid.y-600);
+  ctx.translate(grid.x,grid.y);
+  ctx.rotate(Math.atan2(grid.ty,grid.tx));
+  ctx.translate(-600,-600);
   const stripe = roadWidth / 20;
   ctx.fillStyle = '#403c36';
   ctx.fillRect(600 - stripe - 2, 600 - TRACK.halfWidth + 2, stripe * 2 + 4, roadWidth - 4);
@@ -125,17 +193,20 @@ function paintCircuit(ctx,startingSlots=[]) {
     }
   }
 
+  ctx.restore();ctx.save();ctx.translate(grid.x-600,grid.y-600);
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = '#e4d5af7d';
+  const boxFront=OverdriveCars.maxLength/2+4;
+  const boxSide=OverdriveCars.maxWidth/2+4;
   for(const {x,y,a} of startingSlots){
     ctx.save();
     ctx.translate(x-grid.x+600,y-grid.y+600);
     ctx.rotate(a);
     ctx.beginPath();
-    ctx.moveTo(5,-13);
-    ctx.lineTo(23,-13);
-    ctx.lineTo(23,13);
-    ctx.lineTo(5,13);
+    ctx.moveTo(5,-boxSide);
+    ctx.lineTo(boxFront,-boxSide);
+    ctx.lineTo(boxFront,boxSide);
+    ctx.lineTo(5,boxSide);
     ctx.stroke();
     ctx.restore();
   }
@@ -144,86 +215,15 @@ function paintCircuit(ctx,startingSlots=[]) {
 
 const playerPaint=['#ad403c','#ef7e64','#ff9a79','#702c2e','#ffd3ae'];
 
-function carView(car,decay){
+function carView(car,decay,steeringBlend){
   const dx=car.viewOffsetX??0,dy=car.viewOffsetY??0;
   const angle=car.viewOffsetAngle??0;
   car.viewOffsetX=dx*decay;
   car.viewOffsetY=dy*decay;
   car.viewOffsetAngle=angle*decay;
-  return {x:car.x+dx,y:car.y+dy,a:car.a+angle,paint:car.paint,name:car.name,lane:car.lane};
-}
-
-function paintCar(ctx, car) {
-  const [shade,bright,highlight,trim,stripe]=car.paint??playerPaint;
-  const body=new Path2D();
-  body.moveTo(-19,-7);
-  body.quadraticCurveTo(-17,-11,-11,-11);
-  body.lineTo(10,-10);
-  body.quadraticCurveTo(20,-9,21,-5);
-  body.lineTo(21,5);
-  body.quadraticCurveTo(20,9,10,10);
-  body.lineTo(-11,11);
-  body.quadraticCurveTo(-17,11,-19,7);
-  body.closePath();
-  castShadow(ctx, 6, (shade) => {
-    shade.translate(car.x, car.y);
-    shade.rotate(car.a);
-    shade.fill(body);
-  }, .52);
-
-  ctx.save();
-  ctx.translate(car.x, car.y);
-  ctx.rotate(car.a);
-  ctx.fillStyle='#10171d';
-  for(const x of [-14,9]){
-    for(const y of [-12,8]){
-      ctx.beginPath();
-      ctx.roundRect(x,y,7,4,1.4);
-      ctx.fill();
-    }
-  }
-
-  const paint=ctx.createLinearGradient(0,-12,0,12);
-  paint.addColorStop(0,shade);
-  paint.addColorStop(.25,bright);
-  paint.addColorStop(.5,highlight);
-  paint.addColorStop(.75,bright);
-  paint.addColorStop(1,shade);
-  ctx.fillStyle=paint;
-  ctx.fill(body);
-  ctx.strokeStyle=trim;
-  ctx.lineWidth=.85;
-  ctx.stroke(body);
-
-  ctx.fillStyle=stripe;
-  ctx.fillRect(-15,-2.2,35,4.4);
-  ctx.fillStyle='#242f3b';
-  ctx.beginPath();
-  ctx.moveTo(-10,-5);
-  ctx.quadraticCurveTo(-1,-8,6,-6);
-  ctx.lineTo(9,-4.5);
-  ctx.lineTo(9,4.5);
-  ctx.lineTo(6,6);
-  ctx.quadraticCurveTo(-1,8,-10,5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle='#506d79';
-  ctx.fillRect(4,-4.5,3.5,9);
-  ctx.fillRect(-9,-4,2.5,8);
-  ctx.fillStyle=bright;
-  ctx.beginPath();
-  ctx.roundRect(-6,-4.8,9,9.6,2);
-  ctx.fill();
-  ctx.fillStyle=stripe;
-  ctx.fillRect(-5,-1.4,7,2.8);
-
-  ctx.fillStyle='#191f28';
-  ctx.fillRect(-18.5,-10,2.6,20);
-  ctx.fillStyle='#ff514b';
-  ctx.fillRect(-16,-8,2,3.2);
-  ctx.fillRect(-16,4.8,2,3.2);
-  ctx.fillStyle='#fff0bf';
-  ctx.fillRect(17,-6.2,3.2,2.3);
-  ctx.fillRect(17,3.9,3.2,2.3);
-  ctx.restore();
+  const target=Number.isFinite(car.steeringAngle)?car.steeringAngle:0;
+  const steering=car.viewSteeringAngle??0;
+  car.viewSteeringAngle=steering+(target-steering)*steeringBlend;
+  return {x:car.x+dx,y:car.y+dy,a:car.a+angle,paint:car.paint,name:car.name,lane:car.lane,progress:car.progress,
+    retiredAt:car.retiredAt,finishedAt:car.finishedAt,carModel:car.carModel,livery:car.livery,steeringAngle:car.viewSteeringAngle,recoveryUntil:car.recoveryUntil};
 }

@@ -65,12 +65,13 @@ function pavilionShadow(brush) {
   }
 }
 
-function buildObjectShadows(atlas) {
+function buildObjectShadows(atlas,houseArt) {
   const profiles = {};
   for (const [kind, index] of Object.entries(species)) {
     const silhouette = shadowCanvas(TILE);
     const ink = silhouette.getContext('2d');
-    ink.drawImage(atlas, (index % 4) * TILE, Math.floor(index / 4) * TILE, TILE, TILE, 0, 0, TILE, TILE);
+    if(kind==='lodgeNorth' && houseArt?.naturalWidth)ink.drawImage(houseArt,0,0,TILE,TILE);
+    else ink.drawImage(atlas, (index % 4) * TILE, Math.floor(index / 4) * TILE, TILE, TILE, 0, 0, TILE, TILE);
     ink.globalCompositeOperation = 'source-in';
     ink.fillStyle = SUN_SHADOW.color;
     ink.fillRect(0, 0, TILE, TILE);

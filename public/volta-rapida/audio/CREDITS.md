@@ -1,0 +1,10 @@
+# Volta Rápida · gravações de áudio
+
+- `crowd.wav` — [Sound Effects - Applause after a concert](https://commons.wikimedia.org/wiki/File:Sound_Effects_-_Applause_after_a_concert.ogg), de [Amada44](https://commons.wikimedia.org/wiki/User:Amada44), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Trecho editado em mono, com filtragem, ajuste de nível e emenda suave.
+- `shutter.wav` — [Canon T50 shutter noise](https://commons.wikimedia.org/wiki/File:Canon_T50_shutter_noise.ogg), de [Francois C](https://commons.wikimedia.org/wiki/User:Francois_C), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Trecho recortado e convertido para mono, com filtragem e ajuste de nível. O trecho editado é distribuído sob a mesma licença.
+
+- `engine-*.wav` — [2006 Porsche Cayman S engine sound](https://commons.wikimedia.org/wiki/File:2006_Porsche_Cayman_S_engine_sound.wav), de John64, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Quatro trechos de diferentes rotações, editados em mono com filtragem, ajuste de nível e emendas contínuas. As versões editadas são distribuídas sob a mesma licença.
+- `cheer-small.wav` e `cheer-wide.wav` — [Hurray](https://commons.wikimedia.org/wiki/File:Hurray.ogg) e [Clapping hurray](https://commons.wikimedia.org/wiki/File:Clapping_hurray.ogg), de starlite / Zack and friends, domínio público. Trechos filtrados, editados em mono e com ajuste de nível.
+- `handbrake.wav` — [Nissan Maxima handbrake turn](https://freesound.org/people/audible-edge/sounds/71741/), de audible-edge, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Trecho recortado, filtrado e nivelado a partir da prévia aprovada.
+
+Os sinais de largada são sintetizados pelo jogo. As faixas do menu (`menu-theme.wav`), de Whispering Woods (`bosque-theme.wav`) e de Serpentina (`serpentina-theme.wav`) são composições originais do Overdrive. A Costa de Basalto usa “Maré de Colunas” (`basalt-coast.wav`), também composta para o jogo. Contraponto tem “Linha de Pulso” (`contraponto-theme.wav`), composição original em 24 compassos com baixo, piano elétrico, cordas dedilhadas e bateria.

@@ -64,8 +64,10 @@ function paintTuft(ctx, x, y, size, rotation, variety) {
   ctx.closePath();
   ctx.fillStyle=fill;
   ctx.fill();
-  ctx.strokeStyle=outline;
-  ctx.lineWidth=.062;
+  const ink=ctx.createLinearGradient(0,.06,0,.18);
+  ink.addColorStop(0,outline);ink.addColorStop(1,outline+'00');
+  ctx.strokeStyle=ink;
+  ctx.lineWidth=.76/size;
   ctx.lineJoin='round';
   ctx.stroke();
   ctx.beginPath();

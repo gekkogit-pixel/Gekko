@@ -41,64 +41,11 @@ function easeCrowd(value){
   return t*t*(3-2*t);
 }
 
-const capOrder=[0,2,1,4,0,1,2,4,0];
-
-function paintSpectatorHair(ctx,fan,column) {
-  const hair=['#523c31','#352f2b','#845137'][column%3];
-  roundedShape(ctx,0,1,11.7,10.6,'#50392d');
-  roundedShape(ctx,0,3,10.7,9.35,fan.skin);
-  roundedShape(ctx,0,-2.2,11.05,8.5,hair);
-  roundedShape(ctx,-2.5,-4.15,6,3.3,'#ab8260');
-  // Top of the head occupies most of the shape. The nose is on the track side.
-  roundedShape(ctx,.4,10.15,1.85,2.2,fan.skin);
-}
-
-function paintTerraceFan(ctx,stand,row,column,x,y,motion) {
-  const head=capOrder[(column+3*row)%capOrder.length];
-  const fan=grandstandFans[head];
-  const delay=(column%8)*.037+row*.05+Math.floor(column/8)*.065;
-  const age=motion.age-delay;
-  const settle=1.05+(row+column)%5*.095;
-  const effort=easeCrowd(age/.38)*(1-easeCrowd((motion.release-delay*.45)/settle));
-  const pulse=effort>0 ? Math.cos(age*(fan.claps?12:8)+(row*8+column)*.84) : 0;
-  const pairPhase=Math.floor(column/2)*2.73+row*1.57;
-  const chat=Math.pow(Math.max(0,Math.sin(motion.clock*.89+pairPhase)),4)*(1-effort);
-  const nod=chat*Math.sin(motion.clock*3.1+column*.6);
-  const facing=column%2?-1:1;
+function drawNorthTerrace(ctx) {
   ctx.save();
-  ctx.translate(x,y);
-  ctx.scale(.68,.68);
-  ctx.translate(facing*chat*.95,-effort*(2.5+1.45*pulse)+nod*.7);
-  ctx.rotate(facing*chat*.11+effort*.09*Math.sin(effort>0 ? age*8+column : 0));
 
-  const shoulders=12;
-  roundedShape(ctx,0,5,shoulders,8,'#503b30');
-  roundedShape(ctx,0,5,shoulders-1.3,6.5,fan.shirt);
-  roundedShape(ctx,-8,7,2.4,3.2,'#dac299');
-  roundedShape(ctx,8,7,2.4,3.2,'#dac299');
-
-  if(effort>0){
-    ctx.save();
-    ctx.globalAlpha*=easeCrowd(effort*2.2);
-    if(fan.claps) ctx.translate(0,3.4*effort);
-    for(const side of [-1,1]){
-      const energy=fan.claps?effort:effort*(.70+side*.22*pulse);
-      drawFanArm(ctx,fan,side,energy,(1+pulse)/2);
-    }
-    ctx.restore();
-  }
-  if((column+row*2)%4===1) paintSpectatorHair(ctx,fan,column);
-  else ctx.drawImage(stand.heads[head],-16,-16);
-  ctx.restore();
-}
-
-function paintNorthTerrace(ctx,motion,stand) {
-  ctx.save();
-  ctx.translate(terrace.x,terrace.y);
-  ctx.rotate(terrace.angle);
-
-  siteRect(ctx,-100,-76,204,123,5,'#8e7957');
-  siteRect(ctx,-104,-80,204,123,5,'#354d43');
+  siteRect(ctx,-104,-80,204,123,5,'#887454');
+  siteRect(ctx,-103,-79,202,117,4,'#475d50');
   siteRect(ctx,-101,-77,198,117,3,'#987445');
 
   for(let row=0;row<3;row++){
@@ -109,12 +56,6 @@ function paintNorthTerrace(ctx,motion,stand) {
     siteLine(ctx,[[-95,y+23],[91,y+23]],'#a38157',1);
     for(const x of [-26,31]) siteLine(ctx,[[x,y+8],[x,y+21]],'#a38357',.8);
     siteRect(ctx,-95,y+30,186,3,1,'#7d5b39');
-
-    if(stand){
-      for(let column=0;column<8;column++){
-        paintTerraceFan(ctx,stand,row,column,(column-3.5)*22-2+(row%2?2:-2),-52+row*36,motion);
-      }
-    }
   }
   for(const x of [-101,97]){
     siteRect(ctx,x-2,-78,4,119,2,'#315046');
@@ -123,18 +64,48 @@ function paintNorthTerrace(ctx,motion,stand) {
   ctx.restore();
 }
 
+let northTerraceLayer;
+function prepareNorthTerrace(){
+  const layer=document.createElement('canvas');
+  layer.width=440;layer.height=260;
+  const c=layer.getContext('2d');c.setTransform(2,0,0,2,220,170);drawNorthTerrace(c);
+  return layer;
+}
+function paintNorthTerrace(ctx,motion){
+  if(northTerraceLayer){
+    ctx.save();ctx.translate(terrace.x,terrace.y);ctx.rotate(terrace.angle);
+    ctx.drawImage(northTerraceLayer,-110,-85,220,130);ctx.restore();
+  }
+  if(basalt)paintCoastSite(ctx,terrace);
+  drawRaceAudience(ctx,terrace,motion);
+}
+
 // Three seating blocks with two aisles, all facing the finish straight.
-const finishStand={x:grid.x,y:grid.y-202,width:594,depth:181,rows:5,sections:3,seats:8};
+const finishStand=destination?raceDistrict.finish:helix?helixLayout.finish:grandPrix?gpLayout.finish:{x:grid.x,y:grid.y-292,width:594,depth:181,rows:5,sections:3,seats:10};
 
 function insideFinishStand(x,y,margin) {
   return Math.abs(x-finishStand.x)<finishStand.width/2+margin &&
     Math.abs(y-finishStand.y)<finishStand.depth/2+margin;
 }
 
+function paintGrandstandShadows(ctx){
+  if(destination || grandPrix || helix)return;
+  if(basalt){paintCoastSite(ctx,finishStand,true);return;}
+  const {x,y,width,depth}=finishStand;
+  ctx.save();
+  ctx.translate(x,y);
+  paintStructureShadow(ctx,[roofFootprint(-width/2,-depth/2,width/2,depth/2,72,16)]);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(terrace.x,terrace.y);ctx.rotate(terrace.angle);
+  paintStructureShadow(ctx,[roofFootprint(-104,-80,100,43,49,12)],terrace.angle);
+  ctx.restore();
+}
+
 function paintFinishDeck(ctx) {
   const {width:w,depth:d,sections,rows}=finishStand;
-  siteRect(ctx,-w/2+5,-d/2+7,w,d,10,'#46553c');
-  siteRect(ctx,-w/2,-d/2,w,d,9,'#334a40');
+  siteRect(ctx,-w/2,-d/2,w,d,9,'#857253');
+  siteRect(ctx,-w/2+1,-d/2+1,w-2,d-6,8,'#475d50');
   siteRect(ctx,-w/2+5,-d/2+5,w-10,d-10,6,'#997749');
   for(let row=0;row<rows;row++){
     const y=-d/2+9+row*32;
@@ -157,45 +128,14 @@ function paintFinishDeck(ctx) {
   for(let x=-w/2+14;x<w/2;x+=30) roundedShape(ctx,x,d/2-5,2.15,2,'#c6c6a1');
 }
 
-function paintFinishFans(ctx,motion,stand) {
-  for(let row=0;row<finishStand.rows;row++){
-    for(let section=0;section<finishStand.sections;section++){
-      for(let seat=0;seat<finishStand.seats;seat++){
-        const x=(section-1)*194+(seat-3.5)*21+(row%2?2:-2);
-        const y=-finishStand.depth/2+24+row*32;
-        paintTerraceFan(ctx,stand,row,seat+section*finishStand.seats,x,y,motion);
-      }
-    }
-  }
-}
-
 function prepareFinishStand(){
   const width=finishStand.width+22,height=finishStand.depth+22;
-  function makeLayer(){
-    const canvas=document.createElement('canvas');
-    canvas.width=width*2;canvas.height=height*2;
-    return canvas;
-  }
-  const deck=makeLayer();
-  const deckCtx=deck.getContext('2d');
-  deckCtx.setTransform(2,0,0,2,width,height);
-  paintFinishDeck(deckCtx);
-  return {deck,fans:makeLayer(),width,height,clock:-1,age:null};
+  const deck=document.createElement('canvas');deck.width=width*2;deck.height=height*2;
+  const c=deck.getContext('2d');c.setTransform(2,0,0,2,width,height);
+  paintFinishDeck(c);return {deck,width,height};
 }
-
-function paintFinishStand(ctx,stand,layers,motion) {
-  const {deck,fans,width,height}=layers;
-  const tick=Math.floor(motion.clock*(motion.age<0?18:36));
-  if(stand && (layers.clock!==tick || (motion.clock===0 && layers.age!==motion.age))){
-    const fanCtx=fans.getContext('2d');
-    fanCtx.resetTransform();
-    fanCtx.clearRect(0,0,fans.width,fans.height);
-    fanCtx.setTransform(2,0,0,2,width,height);
-    paintFinishFans(fanCtx,motion,stand);
-    layers.clock=tick;
-    layers.age=motion.age;
-  }
-  const x=finishStand.x-width/2,y=finishStand.y-height/2;
-  ctx.drawImage(deck,x,y,width,height);
-  if(stand) ctx.drawImage(fans,x,y,width,height);
+function paintFinishStand(ctx,layers,motion){
+  if(layers)ctx.drawImage(layers.deck,finishStand.x-layers.width/2,finishStand.y-layers.height/2,layers.width,layers.height);
+  if(basalt)paintCoastSite(ctx,finishStand);
+  drawRaceAudience(ctx,finishStand,motion);
 }

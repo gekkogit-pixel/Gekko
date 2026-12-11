@@ -1,14 +1,16 @@
 const TILE = 192;
 const species = { oak:0, fir:1, copper:2, blossom:3, pavilion:4, table:5, flowers:6, rocks:7,
   tent:9, lodge:10, lodgeNorth:11, cafe:12, garage:13, tower:14, visitor:15, mill:16, market:17 };
+const picnicPavilion = ['pavilion',1972,1825,121];
 const landmarks = [
-  ['tent',grid.x-372,grid.y-204,106],['lodgeNorth',grid.x+255,grid.y+262,264],
+  ['tent',grid.x-372,grid.y-204,106],['lodgeNorth',grid.x+255,grid.y+346,264],
   ['table',grid.x+97,grid.y+208,54],['table',grid.x+81,grid.y+256,47],
-  ['pavilion',1972,1825,121],['table',2035,1855,52],['table',2000,1910,48],
+  picnicPavilion,['table',2035,1855,52],['table',2000,1910,48],
   ['lodge',1628,865,137],['tent',1735,840,74],['pavilion',1170,2250,109],
   ['rocks',1300,2205,56],['rocks',1290,1260,50]
 ];
 function streamY(x) {
+  if(serpentina) return 1150+160*Math.sin(x/580)+60*Math.cos(x/277);
   return 1610 + 95*Math.sin(x/322) + 43*Math.sin(x/161);
 }
 function streamHalf(x) { return 29 + 7*Math.cos(x/176); }
@@ -76,20 +78,30 @@ function paintMeadow(ctx, left, top, width, height, objects, meadow, art) {
   ctx.fillStyle='#45694d';
   ctx.fillRect(left,top,width,height);
   paintGrassDetails(ctx,left,top,left+width,top+height,meadow,art,objects);
-  // The picnic walk follows the water and meets the footbridge.
+  // Keep the through path west of the pavilion. The short approach meets
+  // the bottom tread squarely on its south face.
+  const [,porchX,porchY,porchSize] = picnicPavilion;
+  const bottomStepY = porchY + porchSize * .45;
   const walk = new Path2D();
   walk.moveTo(1225,1990);
-  walk.bezierCurveTo(1430,1843,1700,1920,1972,1868);
-  walk.bezierCurveTo(2000,1760,1720,1765,1700,streamY(1700));
+  walk.bezierCurveTo(1430,1843,1735,1923,1895,1906);
+  walk.bezierCurveTo(1920,1903,1911,1874,1897,1851);
+  walk.bezierCurveTo(1858,1794,1720,1765,1700,streamY(1700));
   walk.quadraticCurveTo(1680,1430,1810,1280);
+  walk.moveTo(1895,1906);
+  walk.bezierCurveTo(1923,1903,porchX,bottomStepY+59,porchX,bottomStepY+22);
+  walk.lineTo(porchX,bottomStepY);
   landscapePath(ctx,walk,'#768152',19);
   landscapePath(ctx,walk,'#c4af78',15);
   landscapePath(ctx,walk,'#d6c598',11);
   waterBand(ctx,left,left+width,9,0,'#67844d');
   waterBand(ctx,left,left+width,4,0,'#d1bf83');
   waterBand(ctx,left,left+width,0,0,'#7cc4aa');
-  waterBand(ctx,left,left+width,-6,0,'#55ae9e');
-  waterBand(ctx,left,left+width,-16,0,'#469e96');
+  ctx.save();
+  ctx.clip();
+  paintWoodlandWater(ctx,left,width);
+  ctx.restore();
+  streamMotion.captureBed(ctx);
   footbridge(ctx,1700);
   for(let x=45;x<width;x+=57){
     const side = Math.sin(x*2.2)>0 ? 1 : -1;
@@ -121,9 +133,10 @@ function parkLayout(){
     const overlaps = placed.some(([, otherX, otherY, otherSize]) =>
       Math.abs(x-otherX) < (size+otherSize)*.47+3 &&
       Math.abs(y-otherY) < (size+otherSize)*.47+3);
-    const nearRail=railSegments.some(segment=>{
+    const railClearance=size*.52+12;
+    const nearRail=[...trackBarriers.nearby(x,y,x,y,railClearance)].some(segment=>{
       const offset=railOffset(segment,x,y);
-      return Math.hypot(offset.x,offset.y)<size*.52+12;
+      return Math.hypot(offset.x,offset.y)<railClearance;
     });
     if (!overlaps && !nearRail && !inRaceFacility(x,y,size) && !insideFinishStand(x,y,size*.52+12)) placed.push(object);
   }
