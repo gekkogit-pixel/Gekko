@@ -63,8 +63,8 @@ const Arena = (() => {
   };
   const bodies = {};
   const originalRigs = [
-    { hip: 179, knee: 192, ankle: 202, split: 110, glove: [142, 149, 163, 179] },
-    { hip: 180, knee: 192, ankle: 202, split: 111, glove: [142, 149, 161, 179] },
+    { hip: 179, knee: 192, ankle: 202, split: 110 },
+    { hip: 180, knee: 192, ankle: 202, split: 111 },
     { hip: 164, knee: 184, ankle: 199, split: 101 },
     { hip: 177, knee: 190, ankle: 201, split: 108 },
   ];
@@ -86,7 +86,7 @@ const Arena = (() => {
     ['rearDiagonal', 1],
   ];
   // Paint the equipment onto each turnaround once, before the walking rig slices the sprite.
-  function workwear(c, view) {
+  function workwear(c, view, armed) {
     const profile = view === 'side' || view === 'rearDiagonal';
     const back = view === 'back';
     const diagonal = view === 'frontDiagonal';
@@ -100,7 +100,7 @@ const Arena = (() => {
     c.quadraticCurveTo(profile ? 86 : 94, 23, profile ? 84 : 94, back ? 56 : 38);
     c.stroke();
     const shoulder = profile ? 100 : 72;
-    for (const x of profile ? [shoulder] : [shoulder, 139]) {
+    if (!armed) for (const x of profile ? [shoulder] : [shoulder, 139]) {
       c.fillStyle = '#ffd557';
       c.beginPath();
       c.ellipse(x, 137, 12, 6, x < 100 ? -0.55 : 0.55, 0, 2 * Math.PI);
@@ -134,7 +134,7 @@ const Arena = (() => {
       c.lineTo(profile || diagonal ? 150 : 134, profile || diagonal ? 19 : 35);
     }
     c.stroke();
-    for (const x of profile ? [102] : [68, 138]) {
+    if (!armed) for (const x of profile ? [102] : [68, 138]) {
       c.fillStyle = '#54c7da';
       c.beginPath();
       c.ellipse(x, 141, 13, 8, x < 100 ? -0.5 : 0.5, 0, 2 * Math.PI);
@@ -142,13 +142,13 @@ const Arena = (() => {
     }
     c.restore();
   }
-  function preparePose(image, row, rigs, uniformView) {
+  function preparePose(image, row, rigs, uniformView, armed = false) {
     const base = document.createElement('canvas');
     base.width = image.naturalWidth;
     base.height = 224;
     const ink = base.getContext('2d');
     ink.drawImage(image, 0, row * 224, base.width, 224, 0, 0, base.width, 224);
-    if (uniformView) workwear(ink, uniformView);
+    if (uniformView) workwear(ink, uniformView, armed);
     const hit = document.createElement('canvas');
     hit.width = base.width;
     hit.height = 224;
@@ -162,37 +162,6 @@ const Arena = (() => {
   const cast = new Image();
   cast.onload = () => {
     const original = preparePose(cast, 0, originalRigs, 'frontDiagonal');
-    originalRigs.forEach((rig, index) => {
-      if (!rig.glove) return;
-      const [x, y, right, bottom] = rig.glove;
-      const w = right - x,
-        h = bottom - y;
-      const mask = new Path2D();
-      mask.moveTo(w * 0.25, 0);
-      mask.quadraticCurveTo(w * 0.85, 0, w, h * 0.4);
-      mask.lineTo(w, h);
-      mask.lineTo(w * 0.16, h);
-      mask.quadraticCurveTo(-1, h * 0.54, 0, h * 0.2);
-      mask.closePath();
-      rig.upper = [original.base, original.hit].map((atlas) => {
-        const upper = document.createElement('canvas');
-        upper.width = 208;
-        upper.height = rig.hip + 1;
-        const c = upper.getContext('2d');
-        c.drawImage(atlas, index * 208, 0, 208, upper.height, 0, 0, 208, upper.height);
-        c.translate(x, y);
-        c.globalCompositeOperation = 'destination-out';
-        c.fill(mask);
-        return upper;
-      });
-      const hand = document.createElement('canvas');
-      hand.width = w;
-      hand.height = h;
-      const c = hand.getContext('2d');
-      c.clip(mask);
-      c.drawImage(cast, index * 208 + x, y, w, h, 0, 0, w, h);
-      rig.hand = hand;
-    });
     bodies.frontDiagonal = original;
     window.dispatchEvent(new Event('uniformart'));
   };
@@ -211,6 +180,15 @@ const Arena = (() => {
     window.dispatchEvent(new Event('uniformart'));
   };
   turns.src = 'poses-direcionais.webp';
+  const armedBodies = {};
+  const operators = new Image();
+  operators.onload = () => {
+    ['side', 'rearDiagonal', 'back', 'front', 'frontDiagonal'].forEach((view, row) => {
+      armedBodies[view] = preparePose(operators, row, null, view, true);
+    });
+    window.dispatchEvent(new Event('uniformart'));
+  };
+  operators.src = 'operadores-em-mira.webp';
   const eliteBodies = {};
   const eliteAtlas = new Image();
   eliteAtlas.onload = () => {
@@ -276,18 +254,13 @@ const Arena = (() => {
     img.src = 'equip-' + kind + '.webp';
   }
   // The same enamel prop is used by the HUD, workshop and both players.
-  function paintTool(c, kind, level, x, y, w, h, item, slide = 0) {
+  function paintTool(c, kind, level, x, y, w, h, item) {
     const img = toolImages[kind];
     if (!img?.naturalWidth) return;
-    if (slide > 0) {
-      const seam = Math.round(img.naturalHeight * 0.32);
-      const topH = h * seam / img.naturalHeight;
-      c.drawImage(img, 0, seam, img.naturalWidth, img.naturalHeight - seam, x, y + topH, w, h - topH);
-      c.drawImage(img, 0, 0, img.naturalWidth, seam, x - slide, y, w, topH);
-    } else c.drawImage(img, x, y, w, h);
+    c.drawImage(img, x, y, w, h);
     if (kind === 'pistol') {
       c.save();
-      c.translate(x - slide, y);
+      c.translate(x, y);
       c.scale(w, h);
       if (level > 1) {
         const trim = c.createLinearGradient(0, 0.19, 0, 0.49);
@@ -310,65 +283,6 @@ const Arena = (() => {
       Wardrobe.gun(c, item);
       c.restore();
     }
-  }
-  function equippedGun(c, e, p, angle, bodyFacing, bob, recoil, height) {
-    const { kind, level = 1 } = e.weapon;
-    const img = toolImages[kind];
-    if (!img?.naturalWidth) return;
-    const pistol = kind === 'pistol',
-      facing = pistol ? bodyFacing : Math.cos(angle) < 0 ? -1 : 1;
-    const w = pistol ? 19 + (level - 1) * 1.6 : kind === 'shock' ? 20 : 22;
-    const h = (w * img.naturalHeight) / img.naturalWidth;
-    c.save();
-    const vertical = Math.sin(angle);
-    const shoulder = pistol
-      ? facing * height * (0.08 + (vertical < 0 ? 0.47 : 0.11) * Math.abs(vertical) ** 3)
-      : vertical < -0.65
-        ? height * 0.26 * facing
-        : 0;
-    c.translate(p.x, p.y - camera.aimHeight + bob);
-    const wrist = 6.6 - recoil * (pistol ? 4.2 : 2.5);
-    const handX = shoulder + Math.cos(angle) * wrist,
-      handY = vertical * wrist + 1.7;
-    c.strokeStyle = e.index ? '#547975' : '#b67e47';
-    c.lineWidth = 3.2;
-    c.lineCap = 'round';
-    c.beginPath();
-    const sleeveX = facing * height * 0.154 + (pistol ? 0 : shoulder);
-    c.moveTo(sleeveX, camera.aimHeight - height * 0.315);
-    c.quadraticCurveTo((sleeveX + handX) / 2, handY + 2, handX, handY);
-    c.stroke();
-    c.translate(handX, handY);
-    c.rotate(angle);
-    c.scale(1, facing);
-    c.rotate(-recoil * (pistol ? 0.37 : 0.1));
-    const slide = pistol ? Math.max(0, recoil) * w * 0.13 : 0;
-    paintTool(c, kind, level, -w * 0.23, -h * 0.6, w, h, e.outfit?.weapon, slide);
-    if (e.recoil > 0) {
-      if (!pistol) {
-        const charge = e.recoil / timing.emitterRecoil;
-        const violet = kind === 'chain';
-        c.save();
-        c.lineWidth = 1.25;
-        c.strokeStyle = violet ? '#f6ddff' : '#d3fff3';
-        for (let i = 0; i < 2; i++) {
-          const strength = motion.matches ? 0.5 : Math.max(0, 1 - Math.abs(1 - charge - i * 0.2) * 2.3);
-          c.globalAlpha = charge * strength;
-          c.beginPath();
-          c.ellipse(w * (0.29 + i * 0.13), -h * 0.27, w * 0.042, h * 0.23, 0.08, -2.55, 1.25);
-          c.stroke();
-        }
-        c.restore();
-      }
-      const m = c.getTransform();
-      const tipX = w * 0.74 - slide,
-        tipY = -h * (pistol ? 0.33 : 0.24);
-      e.barrelX = (m.a * tipX + m.c * tipY + m.e - left) / scale - p.x;
-      e.barrelY = (m.b * tipX + m.d * tipY + m.f - top) / scale - p.y;
-      e.barrelAngle = Math.atan2(m.b, m.a);
-    }
-    c.drawImage(originalRigs[e.index].hand, -2.35, -1.4, 4.65, 4.5);
-    c.restore();
   }
   // Each strip shares both joint positions with its neighbour. The boot rolls as one piece.
   function legStrip(c, atlas, srcX, left, width, y0, y1, x0, lift0, x1, lift1) {
@@ -624,10 +538,16 @@ const Arena = (() => {
       }
     }
     if (flight > 0) c.restore();
-    const behind = hero && !down && (viewName === 'back' || viewName === 'rearDiagonal');
-    if (behind) equippedGun(c, e, p, angle, facing, bob, recoil, height);
+    const holding = hero && !down;
+    const armed = holding && armedBodies[viewName];
+    const behind = viewName === 'back' || viewName === 'rearDiagonal';
+    const grip = holding && {
+      angle, view: viewName, bodyFacing: facing, bob, lean, recoil, height, reduced: still, armed: !!armed,
+    };
+    if (grip && behind) Grip.draw(c, e, p, grip, paintTool);
     const shotAge = t - e.pistolImpact?.at;
-    const source = e.hit > 0.085 || (shotAge >= 0 && shotAge < 0.055) ? pose.hit : pose.base;
+    const artwork = armed || pose;
+    const source = e.hit > 0.085 || (shotAge >= 0 && shotAge < 0.055) ? artwork.hit : artwork.base;
     c.translate(p.x, p.y - flight * 6.4);
     c.scale(facing * scale * (1 - stretch * 0.45), scale * (down ? 0.72 : 1 + stretch));
     c.rotate(lean + (!still && (ram || roller) && e.attack?.phase === 'dash' ? 0.11 : 0));
@@ -642,8 +562,7 @@ const Arena = (() => {
       const hipY = bob / scale;
       drawLeg(c, source, rig, frame, false, gait + Math.PI, drive, dx, dy, hipY);
       drawLeg(c, source, rig, frame, true, gait, drive, dx, dy, hipY);
-      if (rig.upper) c.drawImage(rig.upper[Number(source === pose.hit)], 0, hipY);
-      else c.drawImage(source, frame * 208, 0, 208, rig.hip + 1, 0, hipY, 208, rig.hip + 1);
+      c.drawImage(source, frame * 208, 0, 208, rig.hip + 1, 0, hipY, 208, rig.hip + 1);
       if (runner && animal) runnerScarf(c, viewName, gait, drive, hipY);
     }
     if (hero) {
@@ -651,6 +570,7 @@ const Arena = (() => {
         e.outfit,
         pose === bodies[viewName] ? viewName : 'frontDiagonal',
         e.index,
+        !!armed,
       );
       if (layer) c.drawImage(layer, 0, down ? 0 : bob / scale);
     }
@@ -662,7 +582,7 @@ const Arena = (() => {
       c.fill();
     }
     c.restore();
-    if (hero && !down && !behind) equippedGun(c, e, p, angle, facing, bob, recoil, height);
+    if (grip && !behind) Grip.draw(c, e, p, grip, paintTool);
   }
   // Reuse one transparent layer so current follows the actual moving sprite, including its limbs.
   const bodyLayer = document.createElement('canvas');

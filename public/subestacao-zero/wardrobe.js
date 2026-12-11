@@ -128,14 +128,21 @@ const Wardrobe = (() => {
     if (item.tier > 0) line(c, 'M-32 17 Q-15 4 2 5', accent, 3.6);
     c.restore();
   }
-  function layer(outfit, view, index) {
-    if (!outfit || !(outfit.armor || outfit.helmet || outfit.necklace || outfit.ring)) return null;
+  function ring(c, item) {
+    line(c, 'M-6 -1 Q0 4 7 0', '#675035', 5);
+    line(c, 'M-6 -2 Q0 2 7 -1', '#f9d382', 3.3);
+    rivet(c, 2, -1, 2.8, item.model === 'pulso' ? '#ba9cf2' : '#7ad8bc');
+    if (item.id !== item.model)
+      line(c, 'M-6 1 Q0 6 7 2', Equipment.tiers[item.tier].color, 2);
+  }
+  function layer(outfit, view, index, armed) {
+    if (!outfit || !(outfit.armor || outfit.helmet || outfit.necklace || (!armed && outfit.ring))) return null;
     let views = outfits.get(outfit);
     if (!views) {
       views = new Map();
       outfits.set(outfit, views);
     }
-    const key = view + index;
+    const key = view + index + (armed ? '-aim' : '');
     if (views.has(key)) return views.get(key);
     const image = document.createElement('canvas');
     image.width = 208;
@@ -178,16 +185,11 @@ const Wardrobe = (() => {
       helmet(c, outfit.helmet, team, side, rear, diagonal);
       c.restore();
     }
-    if (outfit.ring) {
-      // The free glove remains visible while the shooting hand holds the weapon.
+    if (!armed && outfit.ring) {
       const x = side ? 100 : view === 'frontDiagonal' ? 65 : view === 'rearDiagonal' ? 68 : 61;
       c.save();
       c.translate(x, view === 'frontDiagonal' ? 164 : side ? 165 : 167);
-      line(c, 'M-6 -1 Q0 4 7 0', '#675035', 5);
-      line(c, 'M-6 -2 Q0 2 7 -1', '#f9d382', 3.3);
-      rivet(c, 2, -1, 2.8, outfit.ring.model === 'pulso' ? '#ba9cf2' : '#7ad8bc');
-      if (outfit.ring.id !== outfit.ring.model)
-        line(c, 'M-6 1 Q0 6 7 2', Equipment.tiers[outfit.ring.tier].color, 2);
+      ring(c, outfit.ring);
       c.restore();
     }
     views.set(key, image);
@@ -213,5 +215,5 @@ const Wardrobe = (() => {
       c.fillRect(0.76, 0.2, 0.09, 0.18);
     }
   }
-  return { layer, gun };
+  return { layer, gun, ring };
 })();
