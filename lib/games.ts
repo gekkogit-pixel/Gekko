@@ -24,23 +24,9 @@ export type Game = {
   scoreLabel: string;
   /** Converte a pontuação de uma partida em moedas. */
   coinsFor: (score: number) => number;
-};export const GAMES: Game[] = [
-  {
-    slug: "arena-survival",
-    title: "Arena Survival",
-    description: "Enfrente hordas de criaturas e sobreviva à arena.",
-    howTo: "Use WASD para mover, o mouse para mirar e atacar, Espaço para esquivar e Tab para escolher melhorias.",
-    category: "Ação",
-    emoji: "⚔️",
-    gradient: "linear-gradient(135deg,#345c3b,#927245)",
-    kind: "proprio",
-    href: "/arena-survival.html",
-    fullPage: true,
-    hideRecord: true,
-    semMoedas: true,
-    scoreLabel: "",
-    coinsFor: () => 0,
-  },
+};
+
+export const GAMES: Game[] = [
   {
     slug: "brumavale",
     title: "Brumavale",
@@ -52,6 +38,21 @@ export type Game = {
     kind: "proprio",
     href: "/brumavale.html",
     fullPage: true,
+    hideRecord: true,
+    semMoedas: true,
+    scoreLabel: "",
+    coinsFor: () => 0,
+  },
+  {
+    slug: "sudoku",
+    title: "Sudoku",
+    description: "Resolva grades clássicas, mini e gigantes em diferentes níveis.",
+    howTo: "Escolha um número e depois a casa. Preencha cada linha, coluna e bloco sem repetir símbolos.",
+    category: "Puzzle",
+    emoji: "🔢",
+    gradient: "linear-gradient(135deg,#355b7a,#a4c0d3)",
+    kind: "proprio",
+    href: "/sudoku",
     hideRecord: true,
     semMoedas: true,
     scoreLabel: "",
