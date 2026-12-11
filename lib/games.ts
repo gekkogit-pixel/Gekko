@@ -28,6 +28,21 @@ export type Game = {
 
 export const GAMES: Game[] = [
   {
+    slug: "sudoku",
+    title: "Sudoku",
+    description: "Resolva grades clássicas, mini e gigantes em diferentes níveis.",
+    howTo: "Escolha um número e depois a casa. Preencha cada linha, coluna e bloco sem repetir símbolos.",
+    category: "Puzzle",
+    emoji: "🔢",
+    gradient: "linear-gradient(135deg,#355b7a,#a4c0d3)",
+    kind: "proprio",
+    href: "/sudoku",
+    hideRecord: true,
+    semMoedas: true,
+    scoreLabel: "",
+    coinsFor: () => 0,
+  },
+  {
     slug: "subestacao-zero",
     title: "Subestação Zero",
     description: "Sobreviva a dez ondas por setor, combine espuma e choque e restaure a rede no Solo ou em dupla no mesmo aparelho.",
