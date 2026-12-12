@@ -8,9 +8,15 @@ const Elements = (() => {
     game.projectiles = [];
     for (const p of game.players) {
       const count = Balance.supportLevel(p, 'orbit', game.wave);
+      p.orbitLevel = count;
       p.gears = Array.from({ length: count }, (_, i) => ({
         x: p.x, y: p.y, angle: i * 2 * Math.PI / count + p.index * Math.PI,
       }));
+      if (count && p.gearBoost) {
+        for (let i = 0; i < 2; i++) p.gears.push({
+          x: p.x, y: p.y, angle: i * Math.PI + Math.PI * .5, outer: true,
+        });
+      }
       p.comet = Balance.supportLevel(p, 'comet', game.wave);
       p.cometTime = .35 + p.index * .24;
       p.contacts = new WeakMap();
@@ -19,15 +25,16 @@ const Elements = (() => {
   }
   function position(p, dt) {
     for (const gear of p.gears) {
-      gear.angle += dt * orbit.speed;
-      gear.x = p.x + Math.cos(gear.angle) * orbit.radius;
-      gear.y = p.y + Math.sin(gear.angle) * orbit.radius;
+      gear.angle += dt * orbit.speed * (gear.outer ? -.8 : 1);
+      const radius = gear.outer ? 2.38 : orbit.radius;
+      gear.x = p.x + Math.cos(gear.angle) * radius;
+      gear.y = p.y + Math.sin(gear.angle) * radius;
     }
   }
-  function launch(game, p, kind, point, target) {
+  function launch(game, p, kind, point, target, secondary = false) {
     const auto = kind === 'comet';
     game.projectiles.push({
-      kind, owner: p, target, x: p.x, y: p.y, tx: point.x, ty: point.y,
+      kind, owner: p, target, secondary, x: p.x, y: p.y, tx: point.x, ty: point.y,
       ultimate: !auto && !!p.weapon.ultimate,
       age: 0, duration: auto ? .12 + distance(p, point) * .036
         : p.weapon.ultimate ? (kind === 'fire' ? .18 : .115) + distance(p, point) * .012
@@ -42,22 +49,28 @@ const Elements = (() => {
         if (e.hp <= 0 || distance(gear, e) > (isBoss(e) ? .95 : e.heavy ? .78 : .65)) continue;
         if (p.contacts.get(e) > now) continue;
         p.contacts.set(e, now + .48);
-        hit(e, gear, orbit.damage[p.gears.length] * (p.gearBoost ? 1.25 : 1), false, p, 0, 'orbit');
+        hit(e, gear, orbit.damage[p.orbitLevel] * (p.gearBoost ? 1.25 : 1), false, p, 0, 'orbit');
       }
     }
     if (!p.comet || (p.cometTime -= dt) > 0) return;
-    let target = null, closest = comet.range;
+    let target = null, second = null, closest = comet.range, next = comet.range;
     for (const e of game.enemies) {
       if (e.hp <= 0 || ((e.kind === 'dynamo' || e.major) && e.attack?.phase !== 'recover')) continue;
       const d = distance(p, e);
       if (d <= closest) {
+        second = target;
+        next = closest;
         target = e;
         closest = d;
+      } else if (p.cometBoost && d <= next) {
+        second = e;
+        next = d;
       }
     }
     if (!target) return;
     p.cometTime = comet.interval[p.comet] * (p.cometBoost ? .8 : 1);
     launch(game, p, 'comet', target, target);
+    if (p.cometBoost && second) launch(game, p, 'comet', second, second, true);
   }
   function apply(e, p, kind, now) {
     if (e.hp <= 0) return;
@@ -76,7 +89,7 @@ const Elements = (() => {
     const landed = target?.hp > 0 && game.enemies.includes(target);
     if (!landed && !shot.ultimate) return;
     if (kind === 'comet') {
-      hit(target, shot, comet.damage[p.comet], false, p, 0, 'comet');
+      hit(target, shot, comet.damage[p.comet] * (shot.secondary ? .5 : 1), false, p, 0, 'comet');
       return;
     }
     const effect = shot.ultimate ? 'max-' + kind : kind;

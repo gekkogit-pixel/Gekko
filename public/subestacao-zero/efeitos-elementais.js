@@ -10,6 +10,8 @@ const ElementArt = (() => {
     fire: ['hot', '#e8411d', '#ffad31', '#fff2ad'],
     orbit: ['green', '#259e86', '#63ffce', '#f9ffe9'],
     comet: ['violet', '#ab53f4', '#f0a0ff', '#fff0ff'],
+    echo: ['ice', '#1abbda', '#94fbff', '#d6ffff'],
+    pulse: ['amber', '#f7662b', '#ffcf68', '#fff6cd'],
   };
   function fleck(c, x, y, w, h, a, color) {
     c.beginPath();
@@ -51,10 +53,11 @@ const ElementArt = (() => {
             const r = Math.hypot(dx, dy);
             for (let j = 0; j < 5; j++) {
               c.beginPath();
-              c.arc(origin.x, origin.y - 9, r, g.angle - (j + 1) * .16, g.angle - j * .16);
+              const sign = g.outer ? -1 : 1;
+              c.arc(origin.x, origin.y - 9, r, g.angle - (j + 1) * .16 * sign, g.angle - j * .16 * sign, !!g.outer);
               c.lineWidth = 2.35 - j * .36;
               c.globalAlpha = .6 - j * .11;
-              c.strokeStyle = '#a1ffe0';
+              c.strokeStyle = g.outer ? '#ffe286' : '#a1ffe0';
               c.stroke();
             }
             c.restore();
@@ -65,7 +68,8 @@ const ElementArt = (() => {
         c.translate(q.x, q.y - 9);
         StageArt.light(c, 'green', 0, 0, 12, 12, .38);
         if (!reduced) c.rotate(g.angle * 1.9);
-        if (gear.naturalWidth) c.drawImage(gear, -6.8, -6.9, 13.6, 13.8);
+        if (p.gearBoost) PassiveArt.icon(c, 'serra', 0, 0, g.outer ? 16 : 14);
+        else if (gear.naturalWidth) c.drawImage(gear, -6.8, -6.9, 13.6, 13.8);
         else StageArt.star(c, 0, 0, 6, '#a1ffe0');
         c.restore();
       }
@@ -87,7 +91,7 @@ const ElementArt = (() => {
     b.y -= view.aimHeight;
     if (shot.ultimate) return FinalArt.projectile(c, shot, a, b, u, reduced);
     const dx = b.x - a.x, dy = b.y - a.y;
-    const arc = !reduced && auto ? 9 : 0;
+    const arc = !reduced && auto ? shot.secondary ? 18 : 9 : 0;
     const x = a.x + dx * u, y = a.y + dy * u - arc * 4 * u * (1 - u);
     const size = auto ? 8 : owner.weapon.level === 2 ? 7 : 5.6;
     c.save();
@@ -104,7 +108,10 @@ const ElementArt = (() => {
       c.globalAlpha = 1;
     }
     StageArt.light(c, colors[0], 0, 0, 16, 13, reduced ? .33 : .78);
-    if (auto && comet.naturalWidth) c.drawImage(comet, -9, -4.7, 18, 9.4);
+    if (auto && owner.cometBoost) {
+      c.rotate(.72);
+      PassiveArt.icon(c, 'chuva', 0, 0, shot.secondary ? 13 : 18);
+    } else if (auto && comet.naturalWidth) c.drawImage(comet, -9, -4.7, 18, 9.4);
     else if (kind === 'ice') crystal(c, size);
     else {
       fleck(c, 0, 0, size, .8 * size, 0, colors[1]);

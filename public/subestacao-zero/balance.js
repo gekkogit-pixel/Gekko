@@ -275,11 +275,11 @@ const Balance = (() => {
     if (p.weapon.ultimate) {
       const options = [];
       if (!p.gearBoost) options.push({
-        art: 'orbit', title: 'Órbita reforçada', desc: 'Cada engrenagem causa 25% mais dano por contato.',
+        art: 'serra', title: 'Serra Planetária', desc: 'Duas órbitas em sentidos opostos. Cada engrenagem causa 25% mais dano.',
         apply(player) { player.gearBoost = true; },
       });
       if (!p.cometBoost) options.push({
-        art: 'comet', title: 'Cometa veloz', desc: 'Reduz em 20% a espera entre cometas.',
+        art: 'chuva', title: 'Chuva de Cometas', desc: 'Dispara 20% mais cedo e lança um segundo cometa com metade do dano em outro alvo.',
         apply(player) { player.cometBoost = true; },
       });
       if (p.radius < 4.7) options.push(foamUpgrade);

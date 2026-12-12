@@ -922,6 +922,34 @@ body[data-state='upgrade'] #modalBtns [data-art='ice'] { --glow: #91dfff; }
 body[data-state='upgrade'] #modalBtns [data-art='orbit'] { --glow: #8dffcd; }
 body[data-state='upgrade'] #modalBtns [data-art='comet'] { --glow: #e8b0ff; }
 body[data-state='upgrade'] #modalBtns [data-art='elements'] { --glow: #b4eada; }
+body[data-state='upgrade'] #modalBtns [data-art='serra'] { --glow: #8ffadc; }
+body[data-state='upgrade'] #modalBtns [data-art='chuva'] { --glow: #ffb5ef; }
+.traits {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 7px 0;
+}
+.traits span {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px 2px 4px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 9px;
+  background: #12282b;
+  color: #d6fff4;
+  border: 1px solid #67968c;
+}
+.traits .evolved { color: #ffdd8d; border-color: #c7833f; background: #352a21; }
+.traits img { width: 21px; height: 21px; object-fit: contain; }
+#reroll { color: #a4ffdf; min-height: 36px; cursor: pointer; }
+@media (orientation: landscape) and (max-height: 550px) {
+  .traits { display: inline-flex; vertical-align: middle; margin: 2px 8px 2px 0; }
+  #modalText:has(#reroll) p { display: inline; margin-right: 8px; }
+  #modalText #reroll { padding: 5px 7px; min-height: 32px; font-size: 12px; }
+}
 .mastery {
   display: flex;
   align-items: center;
@@ -974,7 +1002,7 @@ body[data-state='upgrade'] #modalBtns .ultimate-card small { color: #fff2d5; }
   font-size: 13px;
   font-weight: 800;
 }
-#backToKit {
+#backToKit, #reroll {
   border: 1px solid #64857d;
   border-radius: 10px;
   background: #153339;
@@ -1468,6 +1496,30 @@ body[data-state='inventory'] #modalBtns .gear-card:enabled:hover {
     height: 55px;
     margin: 0;
   }
+}
+@media (orientation: portrait) and (max-width: 650px) and (max-height: 799px) {
+  body[data-state='upgrade'] #overlay { padding: 7px; }
+  body[data-state='upgrade'] #overlay section { padding: 12px; }
+  body[data-state='upgrade'] #modalTitle { margin: 6px 0; font-size: 22px; }
+  body[data-state='upgrade'] #modalText p { font-size: 13px; line-height: 1.3; margin: 6px 0; }
+  body[data-state='upgrade'] #modalBtns { gap: 7px; margin-top: 7px; }
+  body[data-state='upgrade'] #modalBtns button {
+    padding: 7px 8px 7px 60px;
+    font-size: 14px;
+    min-height: 69px;
+  }
+  body[data-state='upgrade'] #modalBtns small {
+    margin-top: 4px;
+    line-height: 1.25;
+    font-size: 12px;
+  }
+  #modalBtns .upgrade-art { width: 45px; height: 46px; }
+  .final-hint { margin-top: 3px; font-size: 12px; }
+  .traits { gap: 3px; margin: 4px 0; }
+  .traits span { padding: 2px 5px; font-size: 11px; gap: 3px; }
+  .traits img { width: 18px; height: 18px; }
+  .traits:has(+ #reroll) { display: inline-flex; vertical-align: middle; margin-right: 6px; }
+  #modalText #reroll { font-size: 12px; min-height: 34px; padding: 5px 7px; }
 }
 @media (orientation: landscape) and (max-height: 550px) {
   body[data-state='upgrade'] #modalBtns {

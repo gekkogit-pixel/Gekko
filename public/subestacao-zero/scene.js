@@ -1340,6 +1340,7 @@ const Arena = (() => {
     const age = b.age;
     if (age < 0) return;
     if (b.kind.startsWith('max-')) return FinalArt.impact(c, camera, b, motion.matches);
+    if (b.kind.startsWith('perk-')) return PassiveArt.impact(c, camera, b, motion.matches);
     if (ElementArt.impact(c, camera, b, motion.matches)) return;
     const p = project(b.target?.x ?? b.x, b.target?.y ?? b.y),
       u = age / b.duration,
@@ -1666,6 +1667,7 @@ const Arena = (() => {
         if (b.kind === 'fall') fallen(ctx, b, t);
       }
       for (const drop of state.drops) drawDrop(ctx, drop);
+      PassiveArt.floor(ctx, camera, state.players, t, motion.matches);
       Station.overloadZones(ctx, camera, state.overloads, motion.matches);
       Hazards.draw(ctx, camera, state.traps, motion.matches);
       GuardianArt.cast(ctx, camera, state.boss || state.mini, motion.matches);
@@ -1675,7 +1677,10 @@ const Arena = (() => {
       else GuardianArt.objective(ctx, camera, state.boss, t, motion.matches);
     }
     if (state) Station.attackZones(ctx, camera, state.enemies, motion.matches);
-    if (state) ElementArt.orbit(ctx, camera, state.players, false, motion.matches);
+    if (state) {
+      ElementArt.orbit(ctx, camera, state.players, false, motion.matches);
+      PassiveArt.clones(ctx, camera, state.players, t, motion.matches, character);
+    }
     // Give operators one tile of visual priority in a crush. Positions and
     // collisions stay on the simulation plane.
     const depth = (actor) => actor.y + (actor.index === undefined ? 0 : 1);
@@ -1689,6 +1694,7 @@ const Arena = (() => {
       }
     }
     if (state) {
+      PassiveArt.front(ctx, camera, state, t, motion.matches);
       ElementArt.orbit(ctx, camera, state.players, true, motion.matches);
       for (const shot of state.projectiles) ElementArt.projectile(ctx, camera, shot, motion.matches);
       if (state.boss?.hp > 0 && state.boss.plate)

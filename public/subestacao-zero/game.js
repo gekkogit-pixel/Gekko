@@ -258,6 +258,9 @@
   let trialElement = training && !duel && Object.hasOwn(testWeapons, params.get('teste'))
     ? testWeapons[params.get('teste')] : null;
   const testMax = params.get('max') === '1';
+  const demoSlots = [...new Set((params.get('passivas') || '').split(',')
+    .filter(id => Object.hasOwn(Passives.catalog, id)))].slice(0, 2);
+  const trialWave = demoSlots.length ? 9 : 7;
   function testLoadout(index) {
     const other = { fire: 'ice', ice: 'fire', chain: 'pistol', pistol: 'chain' };
     const kind = index ? other[trialElement] : trialElement;
@@ -287,13 +290,15 @@
     el('arena').setAttribute('aria-label', sector.name + ' · vista de cima');
     if (trialElement) {
       const weapon = testLoadout(0).weapon;
-      el('health').firstChild.textContent = '07 ';
-      document.querySelector('#home .kicker').textContent = 'Treino · Onda 07';
-      document.querySelector('#home p').textContent = weapon.name + ' com Órbita e Cometa. ' +
+      el('health').firstChild.textContent = waveNumber(trialWave) + ' ';
+      document.querySelector('#home .kicker').textContent = 'Treino · Onda ' + waveNumber(trialWave);
+      document.querySelector('#home p').textContent = weapon.name + (demoSlots.length
+        ? ' com ' + demoSlots.map(id => Passives.catalog[id].final).join(' e ') + '. '
+        : ' com Órbita e Cometa. ') +
         (duo ? 'P2 usa ' + testLoadout(1).weapon.name + '. ' : '') + 'O treino não altera a campanha.';
       el('weaponName').textContent = weapon.name;
       Arena.weaponIcon(weapon, 0);
-      el('start').lastChild.textContent = ' Testar ' + weapon.name;
+      el('start').lastChild.textContent = demoSlots.length ? ' Testar passivas' : ' Testar ' + weapon.name;
       return;
     }
     if (waveThreeTest) {
@@ -1075,7 +1080,7 @@
       drops: [],
       items: {},
       arcs: [],
-      wave: duel === 'mini' ? 5 : duel === 'boss' ? 9 : waveThreeTest ? 2 : trialElement ? 6 : 0,
+      wave: duel === 'mini' ? 5 : duel === 'boss' ? 9 : waveThreeTest ? 2 : trialElement ? trialWave - 1 : 0,
       pending: 0,
       spawnIn: 0,
       kills: 0,
@@ -1106,6 +1111,7 @@
         spray: 0,
         safe: 0,
         firstShield: kit.shield,
+        slots: [],
         hit: 0,
         headingX: waveThreeTest && i === 0 ? -1 : 1,
         headingY: waveThreeTest && i === 1 ? 1 : -1,
@@ -1128,7 +1134,13 @@
       });
     }
     if (trialElement) {
-      for (const p of game.players) Object.assign(p, testLoadout(p.index));
+      for (const p of game.players) {
+        Object.assign(p, testLoadout(p.index));
+        if (demoSlots.length) {
+          p.slots = demoSlots.slice();
+          p.gearBoost = p.cometBoost = testMax;
+        }
+      }
     }
     nextWave();
     if (waveThreeTest) {
@@ -1150,6 +1162,7 @@
   function nextWave() {
     game.wave++;
     Elements.reset(game);
+    Passives.reset(game, clock);
     game.floorMarks = [];
     game.bossRemaining = game.wave === waves.length;
     game.pending = Balance.waveCount(waves[game.wave - 1], game.sector, duo, game.rules);
@@ -1224,7 +1237,11 @@
     dialog(
       'Pausa',
       'Partida pausada',
-      [],
+      game.players.flatMap(p => p.slots.map(id => {
+        const n = p.traits[id], data = Passives.catalog[id];
+        return (duo ? 'P' + (p.index + 1) + ' · ' : '') +
+          (n === 3 ? '✦ ' + data.final : data.name + (n === 1 ? ' I' : ' II')) + ' · ' + data.notes[n - 1];
+      })),
       [
         ['Continuar', () => setState('play')],
         ['Ver controles', showHelp],
@@ -1249,6 +1266,8 @@
         'Na oficina, melhore a pistola ou toque em Trocar de arma para escolher choque, fogo ou gelo.',
         'Quatro melhorias na mesma arma liberam a carta dourada da forma máxima. Espuma e apoios evoluem à parte.',
         'Após a onda 2, escolha Órbita ou Cometa. O segundo apoio entra na onda 6. Ambos atacam sozinhos e evoluem nesta fase.',
+        'Após as ondas 3 e 5, escolha uma passiva extra. Você pode trocar o trio uma vez por escolha. As passivas chegam ao máximo nas ondas 7 e 9. Consulte os efeitos na pausa.',
+        'Depois da carta dourada, procure Serra Planetária e Chuva de Cometas para transformar os dois apoios.',
         'Cada jogador escolhe por conta própria. Você recupera um ponto de integridade ao entrar nas ondas 3, 5, 7 e 9.',
         'Passe sobre corações para recuperar vida e sobre caixinhas roxas para recolher equipamentos comuns. Bichinhos raros deixam moedas e um equipamento de Raro a Mítico, conforme a fase. Na base, equipe as peças ou funda dez da mesma raridade.',
         'As moedas recolhidas na campanha ficam na carteira da equipe mesmo após uma derrota. Gaste o ouro na oficina da base. Uma vitória libera a fase seguinte.',
@@ -1286,9 +1305,69 @@
     const names = [];
     for (const kind of ['orbit', 'comet']) {
       const rank = Balance.supportLevel(p, kind, wave);
-      if (rank) names.push(Balance.supports[kind].name + ' ' + ['','I','II','III'][rank]);
+      if (kind === 'orbit' && p.gearBoost) names.push('Serra Planetária');
+      else if (kind === 'comet' && p.cometBoost) names.push('Chuva de Cometas');
+      else if (rank) names.push(Balance.supports[kind].name + ' ' + ['','I','II','III'][rank]);
     }
     return names.join(' + ');
+  }
+  function nextChoice() {
+    choiceIndex++;
+    if (choiceIndex < game.players.length) upgrade();
+    else nextWave();
+  }
+  function showSlots(p, wave) {
+    if (!p.slots.length) return;
+    const row = document.createElement('div');
+    row.className = 'traits';
+    p.slots.forEach((id, i) => {
+      const data = Passives.catalog[id];
+      const level = Passives.levelAt(i, wave);
+      const badge = document.createElement('span'), icon = new Image();
+      icon.src = 'equip-' + id + '.webp';
+      icon.alt = '';
+      badge.className = level === 3 ? 'evolved' : '';
+      badge.title = data.notes[level - 1];
+      badge.append(icon, level === 3 ? '✦ ' + data.final : data.name + (level === 1 ? ' I' : ' II'));
+      row.append(badge);
+    });
+    el('modalText').append(row);
+  }
+  function passiveChoice(p, wave, deck, offset = 0) {
+    const slot = p.slots.length;
+    const valid = () => state === 'upgrade' && game.players[choiceIndex] === p &&
+      game.wave === wave && p.slots.length === slot;
+    const hand = deck.slice(offset, offset + 3);
+    dialog(
+      'Bônus da onda ' + waveNumber(wave) + (duo ? ' / P' + (p.index + 1) : ''),
+      'Escolha uma passiva',
+      ['Evolui na onda ' + (wave + 3) + ' e chega ao máximo na ' + (wave + 4) + '.'],
+      hand.map(id => {
+        const data = Passives.catalog[id];
+        return [data.name, () => {
+          if (!valid()) return;
+          p.slots.push(id);
+          tone(560, 910, .16, 'sine');
+          nextChoice();
+        }, data.notes[0], id];
+      }),
+    );
+    showSlots(p, wave + 1);
+    for (const button of el('modalBtns').children) {
+      const data = Passives.catalog[button.dataset.art];
+      button.style.setProperty('--glow', data.color);
+      const hint = document.createElement('span');
+      hint.className = 'final-hint';
+      hint.textContent = '✦ ' + data.final;
+      button.append(hint);
+    }
+    if (!offset) {
+      const reroll = document.createElement('button');
+      reroll.id = 'reroll';
+      reroll.textContent = 'Trocar trio · 1 grátis';
+      reroll.onclick = () => { if (valid()) passiveChoice(p, wave, deck, 3); };
+      el('modalText').append(reroll);
+    }
   }
   function upgrade(branch = null) {
     setState('upgrade');
@@ -1325,14 +1404,14 @@
           if (state !== 'upgrade' || game.players[choiceIndex] !== p || game.wave !== wave) return;
           if (u.choices) return upgrade(u.choices);
           u.apply(p);
-          choiceIndex++;
-          if (choiceIndex < game.players.length) upgrade();
-          else nextWave();
+          if (wave === 3 || wave === 5) return passiveChoice(p, wave, Passives.draw(p));
+          nextChoice();
         },
         u.desc,
         u.art ?? p.weapon.kind,
       ]),
     );
+    if (!branch) showSlots(p, wave + 1);
     if (readyToEvolve) {
       Grip.warmFinals();
       const card = el('modalBtns').firstElementChild;
@@ -1737,15 +1816,17 @@
       });
       if (enemy === game.boss) return;
     }
-    const roll = Math.random();
+    const limit = heartChance + crateChance + Balance.goldChance(duo);
+    const { value: roll, lucky, doubleGold } = Passives.roll(enemy.defeatedBy, limit);
+    if (lucky) burst(enemy.x, enemy.y, 'perk-sorte');
     if (roll >= heartChance && roll < heartChance + crateChance) {
       dropGear(enemy, false);
       return;
     }
-    if (roll >= heartChance + crateChance + Balance.goldChance(duo)) return;
+    if (roll >= limit) return;
     game.drops.push({
       kind: roll < heartChance ? 'heart' : 'gold',
-      value: Balance.goldValue(game.sector, enemy.heavy),
+      value: Balance.goldValue(game.sector, enemy.heavy) * (doubleGold ? 2 : 1),
       x: enemy.x,
       y: enemy.y,
       life: 12,
@@ -1787,6 +1868,7 @@
         continue;
       }
       if (drop.fromX !== undefined && drop.life > 17.6) continue;
+      Passives.attract(drop, game.players, dt);
       const heart = drop.kind === 'heart';
       const range = drop.treasure ? 1.12 : 0.85;
       const player = nearest(drop, game.players, (p) =>
@@ -1924,7 +2006,10 @@
       impact.strength = Math.min(1.22, 0.86 + dealt * 0.08);
       e.pistolImpact = impact;
     }
-    if (e.hp === 0) e.finalImpact = impact;
+    if (e.hp === 0) {
+      e.finalImpact = impact;
+      e.defeatedBy = shooter;
+    }
     const special = !effect && shooter.weapon.ultimate ? 'max-' + shooter.weapon.kind : null;
     burst(e.x, e.y, effect || special || (electric ? 'spark' : 'chip'), electric ? e : null, source, delay,
       shooter.weapon.kind === 'chain');
@@ -1938,6 +2023,7 @@
     const target = p.index === 0 && mouse.active ? mouseAim : aim;
     const { e, point } = target(p, weaponRange(p));
     if (requireTarget && !e) return;
+    Passives.echo(game, p, e, point);
     p.shot = Math.min(p.shot, 0) + Balance.shotInterval(p, game.attackBonus);
     p.recoil = weapon.kind === 'pistol' ? Arena.timing.pistolRecoil : Arena.timing.emitterRecoil;
     if (distance(p, point) > 0.001) {
@@ -2184,6 +2270,10 @@
   }
   function hurtPlayer(p, amount) {
     if (!p.hp || p.safe > 0) return;
+    if (Passives.block(game, p, burst)) {
+      tone(920, 360, .19, 'triangle', .055);
+      return;
+    }
     const damage = Math.max(0, amount - p.firstShield) * game.incomingDamage;
     const shieldGrace = p.firstShield > 0 ? p.kit.shieldGrace : 0;
     if (p.firstShield > 0) {
@@ -2263,6 +2353,7 @@
     if (state !== 'play') return;
     for (const p of game.players) playerStep(p, dt);
     Elements.step(game, dt, clock, strike, burst);
+    Passives.step(game, dt, strike);
     updateDrops(dt);
     for (let i = game.enemies.length - 1; i >= 0; i--) {
       const e = game.enemies[i];
@@ -2282,6 +2373,11 @@
             counts[id] = (counts[id] || 0) + 1;
           }
         }
+        Passives.killed(game, e, (p, hp) => {
+          setIntegrity(p, hp);
+          hud();
+          tone(480, 780, .15);
+        }, burst);
         rollDrop(e);
         if (e === game.mini || e === game.boss) {
           game.traps.length = 0;
@@ -2316,7 +2412,7 @@
       if (e.kind === 'rare') {
         const x = e.x,
           y = e.y;
-        if (RareCreatures.move(e, e.wet > 0 ? dt : dt * Elements.slow(e))) {
+        if (RareCreatures.move(e, e.wet > 0 ? dt : dt * Math.min(Elements.slow(e), Passives.slow(e, game.players)))) {
           game.enemies.splice(i, 1);
           hud();
           announce('O RARO ESCAPOU', 1.2);
@@ -2368,7 +2464,8 @@
         }
       }
       const d = Math.max(0.01, distance(e, p)),
-        speed = e.speed * Math.min(Elements.slow(e), e.wet > 0 ? (e.heavy ? 0.68 : 0.42) : 1);
+        speed = e.speed * Math.min(Elements.slow(e), Passives.slow(e, game.players),
+          e.wet > 0 ? (e.heavy ? 0.68 : 0.42) : 1);
       const oldX = e.x,
         oldY = e.y;
       const target = e.kind === 'runner' ? Encounters.ahead(p, clamp((d - 1.1) * 0.75, 0, 3.8)) : p;
