@@ -6,7 +6,8 @@
     <meta name="theme-color" content="#111817" />
     <title>Subestação Zero · Arcade</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=passivas" />
+    <link rel="stylesheet" href="style.css?v=turno" />
+    <link rel="stylesheet" href="turno.css?v=1" />
     <link rel="preload" as="image" href="turno-zero.webp" fetchpriority="high" />
     <link rel="preload" as="image" href="turma-chibi.webp?v=1" />
     <link rel="preload" as="image" href="poses-direcionais.webp" />
@@ -17,13 +18,14 @@
     <link rel="preload" as="image" href="maquinas-esmaltadas.webp" />
     <link rel="preload" as="image" href="comportas.webp" />
     <script defer src="balance.js?v=passivas"></script>
-    <script defer src="passivas.js?v=1"></script>
-    <script defer src="elementos.js?v=passivas"></script>
+    <script defer src="passivas.js?v=turno"></script>
+    <script defer src="elementos.js?v=turno"></script>
+    <script defer src="expedicao.js?v=1"></script>
     <script defer src="equipment.js?v=uniformes"></script>
-    <script defer src="campaign.js?v=uniformes"></script>
-    <script defer src="hazards.js?v=trilhas"></script>
+    <script defer src="campaign.js?v=turno"></script>
+    <script defer src="hazards.js?v=turno"></script>
     <script defer src="guardians.js?v=jornadas"></script>
-    <script defer src="bestiary.js?v=tesouro"></script>
+    <script defer src="bestiary.js?v=turno"></script>
     <script defer src="sombras.js?v=comportas"></script>
     <script defer src="guardian-art.js?v=comportas"></script>
     <script defer src="stage-art.js?v=oficina-viva"></script>
@@ -36,9 +38,10 @@
     <script defer src="wardrobe.js?v=empunhadura"></script>
     <script defer src="grip.js?v=formas"></script>
     <script defer src="quedas/frames.js?v=turma-infectada"></script>
-    <script defer src="scene.js?v=passivas"></script>
+    <script defer src="arte-turno.js?v=1"></script>
+    <script defer src="scene.js?v=turno"></script>
     <script defer src="encounters.js?v=jornadas"></script>
-    <script defer src="game.js?v=passivas"></script>
+    <script defer src="game.js?v=turno"></script>
   </head>
   <body>
     <main id="cabinet">
@@ -77,6 +80,8 @@
               </div>
               <button class="primary" id="start"><span class="play"></span> Iniciar partida</button>
               <nav class="base-links" aria-label="Base da equipe">
+                <button id="crew"><i class="atlas"></i>Operadores</button>
+                <button id="combos"><i class="atlas"></i>Sinergias</button>
                 <button id="map">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3ZM9 3v15m6-12v15"/></svg>
                   Mapa de fases
@@ -100,9 +105,12 @@
           <div id="liveHud" hidden>
             <span id="wave"></span><span id="goldHud"></span><span id="remaining"></span>
           </div>
+          <div id="xpRail" hidden><i></i><b></b></div>
+          <div id="awakening" hidden><img alt=""><strong></strong></div>
           <div id="bossHud" hidden>
             <div><strong id="bossName">Dínamo</strong><span id="bossMove"></span></div>
             <progress id="bossHp" value="1" max="1" aria-label="Integridade do chefe"></progress>
+            <div id="secondBoss" hidden><strong></strong><progress value="1" max="1" aria-label="Integridade do minichefe"></progress></div>
             <span id="bossObjective" aria-live="polite"></span>
           </div>
           <output id="notice" aria-live="polite"></output>

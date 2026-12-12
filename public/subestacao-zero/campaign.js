@@ -122,6 +122,12 @@ const Campaign = (() => {
     }
   });
   const records = {
+    turno: { restore: raw => ({
+      roles: [0,1].map(i => bounded(raw?.roles?.[i],5)),
+      discovered: bounded(raw?.discovered,63),
+      numbers: !!raw?.numbers,
+      records: restoreKills(raw?.records),
+    }), event: 'turnochange' },
     trilhas: { restore: restorePaths, event: 'campaignpaths' },
     equipe: { restore, event: 'campaignprofile' },
     abates: { restore: restoreKills, event: 'bestiarychange' },
@@ -266,6 +272,19 @@ const Campaign = (() => {
     },
     get kills() {
       return saves[journey].abates;
+    },
+    get extra() { return saves[journey].turno; },
+    configure(fn) {
+      return update(p => { fn(p); return true; }, 'turno');
+    },
+    async spend(amount) {
+      let ok = false;
+      await update(p => {
+        ok = Number.isSafeInteger(amount) && amount > 0 && p.gold >= amount;
+        if (ok) p.gold -= amount;
+        return ok;
+      });
+      return ok;
     },
     recordKills(counts) {
       return update((records) => {

@@ -8,7 +8,7 @@ const Hazards = (() => {
     const x = clamp(lead.x, 2.5, 15.5),
       y = clamp(lead.y, 2.2, 10.8);
     const angle = ((turn % 2) * Math.PI) / 2;
-    const warn = 1.62 - game.sector * 0.045 - game.wave * 0.018;
+    const warn = 1.62 - game.sector * 0.045 - Math.min(14,game.wave) * 0.018;
     function add(shape, props) {
       game.traps.push({
         kind,
@@ -153,7 +153,7 @@ const Hazards = (() => {
       pattern(game.sector, game, living[game.trapTurn % living.length]);
       signal?.(game.sector);
       game.trapTurn++;
-      game.trapIn = (7.1 - game.sector * 0.19 - game.wave * 0.12) * (game.rules?.trapInterval ?? 1);
+      game.trapIn = (7.1 - game.sector * 0.19 - Math.min(16,game.wave) * 0.12) * (game.rules?.trapInterval ?? 1);
     }
     for (const f of game.traps) {
       f.age += dt;

@@ -50,6 +50,7 @@ const Passives = (() => {
   const auraRadius = [0, 2.1, 2.5, 3];
   const cloneX = 1.44, cloneY = .96;
   const levelAt = (slot, wave) => {
+    if (slot === 2) return Math.max(0,Math.min(3,wave-7));
     const age = wave - (4 + slot * 2);
     return age < 0 ? 0 : age < 2 ? 1 : age < 3 ? 2 : 3;
   };
@@ -131,9 +132,12 @@ const Passives = (() => {
     const p = enemy.defeatedBy;
     if (!p?.hp) return;
     const v = p.traits.vampiro, r = p.traits.reacao;
-    if (v && p.hp < p.maxHp && p.drain <= 0 && rand() < [0,.05,.07,.1][v]) {
+    const recipient = p.pact && game.players.find(other => other.hp && other.barrier > 0);
+    if (v && (p.hp < p.maxHp || recipient) && p.drain <= 0 && rand() < [0,.05,.07,.1][v]) {
       p.drain = 5;
-      heal(p, p.hp + .25 * (v + 1));
+      const hp = p.hp + .25 * (v + 1);
+      if (recipient && hp > p.maxHp) recipient.barrier = Math.max(0,recipient.barrier - 5*(hp-p.maxHp));
+      heal(p, hp);
       burst(p.x, p.y, 'perk-vampiro', p);
     }
     if (!r || enemy === game.boss || enemy === game.mini) return;
@@ -167,6 +171,11 @@ const Passives = (() => {
       game.echoes.splice(i, 1);
       if (s.target?.hp > 0 && game.enemies.includes(s.target))
         hit(s.target, s, s.damage, false, s.owner, 0, 'echo');
+      if (s.owner.ricochet && s.target && !s.bounced) {
+        const other = game.enemies.find(e => e !== s.target && e.hp > 0 && Math.hypot(e.x-s.tx,e.y-s.ty) < 2.6);
+        if (other) game.echoes.push({ ...s, x:s.tx,y:s.ty,tx:other.x,ty:other.y,
+          target:other,age:0,damage:s.damage*.65,bounced:true });
+      }
     }
     for (let i = game.pulses.length - 1; i >= 0; i--) {
       const s = game.pulses[i];

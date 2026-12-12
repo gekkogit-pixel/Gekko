@@ -631,7 +631,8 @@ const Arena = (() => {
     if (grip && behind) Grip.draw(c, e, p, grip, paintTool);
     const shotAge = t - e.pistolImpact?.at;
     const artwork = armed || pose;
-    const source = e.hit > 0.085 || (shotAge >= 0 && shotAge < 0.055) ? artwork.hit : artwork.base;
+    const normal = hero ? TurnArt.uniform(artwork.base,e.role,e.index,viewName) : artwork.base;
+    const source = e.hit > 0.085 || (shotAge >= 0 && shotAge < 0.055) ? artwork.hit : normal;
     c.translate(p.x, p.y - flight * 6.4);
     c.scale(facing * scale * (1 - stretch * 0.45), scale * (down ? 0.72 : 1 + stretch));
     c.rotate(lean + (!still && (ram || roller) && e.attack?.phase === 'dash' ? 0.11 : 0));
@@ -1670,9 +1671,11 @@ const Arena = (() => {
       PassiveArt.floor(ctx, camera, state.players, t, motion.matches);
       Station.overloadZones(ctx, camera, state.overloads, motion.matches);
       Hazards.draw(ctx, camera, state.traps, motion.matches);
-      GuardianArt.cast(ctx, camera, state.boss || state.mini, motion.matches);
+      if (state.boss?.hp>0) GuardianArt.cast(ctx, camera, state.boss, motion.matches);
+      if (state.mini?.hp>0) GuardianArt.cast(ctx, camera, state.mini, motion.matches);
     }
-    if (state?.boss?.hp > 0) {
+    if (state) TurnArt.floor(ctx,camera,state,t,motion.matches);
+    if (state?.boss?.hp > 0 && !state.relay) {
       if (state.boss.plate) Station.groundPlate(ctx, camera, state.boss, t, motion.matches);
       else GuardianArt.objective(ctx, camera, state.boss, t, motion.matches);
     }
@@ -1689,7 +1692,14 @@ const Arena = (() => {
       if (e.index !== undefined) character(ctx, e, true, t);
       else {
         if (state) fallSheet(e);
-        infected(ctx, e, t);
+        if (e.elite===4) {
+          ctx.save();
+          ctx.globalAlpha=motion.matches ? .57 : .62+.35*Math.sin(t*4+e.phase);
+          infected(ctx,e,t);
+          ctx.restore();
+        } else infected(ctx, e, t);
+        if (state && (e.elite!==undefined || e.rally || e.frozen>0))
+          TurnArt.badge(ctx,camera,e,t,motion.matches);
         if (state) ElementArt.status(ctx, camera, e, t, motion.matches);
       }
     }
@@ -1711,6 +1721,7 @@ const Arena = (() => {
     }
     if (state) for (const p of state.players)
       if (p.weapon.ultimate) FinalArt.reveal(ctx, camera, p, t, motion.matches, state.players[1 - p.index]);
+    if (state) TurnArt.front(ctx,camera,state,t,motion.matches);
     playerMarkers(world.players, !home, t);
   }
   function previewGear(canvas, outfits, back) {

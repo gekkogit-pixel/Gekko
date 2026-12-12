@@ -71,7 +71,7 @@ const RareCreatures = (() => {
 })();
 
 const Bestiary = (() => {
-  const categories = { horde: 'Infectados', mini: 'Minichefes', boss: 'Chefes', rare: 'Raros' };
+  const categories = { horde: 'Infectados', elite: 'Elites', mini: 'Minichefes', boss: 'Chefes', rare: 'Raros' };
   const entries = [];
   function add(id, name, group, habitat, note, art, columns, rows, cell, reward = 0) {
     entries.push({ id, name, group, habitat, note, art, columns, rows, cell, reward });
@@ -157,6 +157,8 @@ const Bestiary = (() => {
       rare.gold,
     );
   }
+  Expedition.elites.forEach(([name,note],i) => add('elite-'+i, name, 'elite',
+    'Desde a onda 3 · Recompensa extra em ouro', note, 'turno-extra', 4, 4, i+6));
   const ids = new Set(entries.map((s) => s.id));
   function idFor(enemy, game) {
     if (enemy === game.mini) return 'mini-' + game.sector;

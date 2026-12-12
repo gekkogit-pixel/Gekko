@@ -86,6 +86,8 @@
     el('arrival').hidden = next !== 'play' || !game?.bossArrival;
     el('arenaLabel').hidden = next !== 'home';
     el('liveHud').hidden = !game || next === 'home';
+    el('xpRail').hidden = next !== 'play';
+    el('awakening').hidden = true;
     el('pause').hidden = next !== 'play';
     el('touch').hidden = next !== 'play' || !touchDevice;
     el('overlay').hidden = ['play', 'home'].includes(next);
@@ -93,6 +95,8 @@
     const labels = {
       home: 'SISTEMA PRONTO',
       play: 'CONTENÇÃO ATIVA',
+      crew: 'OPERADORES',
+      combos: 'LIVRO DE SINERGIAS',
       upgrade: 'OFICINA DISPONÍVEL',
       pause: 'SISTEMA EM PAUSA',
       help: 'MANUAL DE OPERAÇÃO',
@@ -125,6 +129,7 @@
         : labels[next];
     el('weaponName').textContent = weapon.name;
     el('weaponLabel').textContent = next === 'home' ? 'ARMA INICIAL' : 'ARMA EQUIPADA';
+    if (game && !duo) el('weaponLabel').textContent = Expedition.roles[game.players[0].role][0].toUpperCase();
     el('zap').textContent = ({ pistol: 'Tiro', fire: 'Fogo', ice: 'Gelo' })[weapon.kind] || 'Choque';
     const partner = game?.players[1];
     el('partnerLoadout').hidden = !partner;
@@ -134,7 +139,8 @@
       game?.players[0].outfit?.weapon ?? Equipment.byId.get(Campaign.gear.equipped.weapon),
     );
     if (partner) {
-      el('weaponLabel').textContent = 'ARMA P1';
+      el('weaponLabel').textContent = 'P1 · '+Expedition.roles[game.players[0].role][0].toUpperCase();
+      el('partnerLoadout').querySelector('small').textContent='P2 · '+Expedition.roles[partner.role][0].toUpperCase();
       el('partnerWeapon').textContent = partner.weapon.name;
       Arena.weaponIcon(partner.weapon, 1, partner.outfit?.weapon);
     }
@@ -142,12 +148,12 @@
     noticeTime = 0;
     if (next === 'play') document.activeElement?.blur();
     if (next === 'home') {
-      showSelected();
       el('healthLabel').textContent = 'ONDAS';
       el('health').innerHTML =
         (duel === 'mini' ? '06' : duel === 'boss' ? '10' : waveThreeTest ? '03' : '01') +
         ' <em>/</em> ' +
         totalLabel;
+      showSelected();
       el('start').focus({ preventScroll: true });
     }
     hud();
@@ -166,7 +172,11 @@
       ' · ONDA ' +
       waveNumber(game.wave) +
       ' / ' +
-      totalLabel;
+      (game.endless ? '∞' : totalLabel);
+    const xp = el('xpRail');
+    xp.firstElementChild.style.transform = 'scaleX(' + (game.level===10 ? 1 : game.xp/game.xpGoal) + ')';
+    xp.lastElementChild.textContent = 'NV ' + game.level + (game.event ? ' · ' +
+      Expedition.events[game.event][0] : '');
     el('goldHud').textContent = game.gold + ' ouro';
     const remaining =
       game.enemies.length +
@@ -261,6 +271,7 @@
   const demoSlots = [...new Set((params.get('passivas') || '').split(',')
     .filter(id => Object.hasOwn(Passives.catalog, id)))].slice(0, 2);
   const trialWave = demoSlots.length ? 9 : 7;
+  const endlessTrial = params.get('infinito') === '1';
   function testLoadout(index) {
     const other = { fire: 'ice', ice: 'fire', chain: 'pistol', pistol: 'chain' };
     const kind = index ? other[trialElement] : trialElement;
@@ -282,6 +293,9 @@
   }
   el('cover').addEventListener('load', updateCover);
   function showSelected() {
+    const role=(training?practiceRoles:Campaign.extra.roles)[0];
+    el('crew').firstElementChild.style.setProperty('--col',role%4);
+    el('crew').firstElementChild.style.setProperty('--row',Math.floor(role/4));
     const sector = Campaign.sectors[selected];
     updateCover();
     Arena.setSector(selected);
@@ -290,15 +304,16 @@
     el('arena').setAttribute('aria-label', sector.name + ' · vista de cima');
     if (trialElement) {
       const weapon = testLoadout(0).weapon;
-      el('health').firstChild.textContent = waveNumber(trialWave) + ' ';
-      document.querySelector('#home .kicker').textContent = 'Treino · Onda ' + waveNumber(trialWave);
+      const number = endlessTrial ? 11 : trialWave;
+      el('health').innerHTML = waveNumber(number) + ' <em>/</em> ' + (endlessTrial ? '∞' : totalLabel);
+      document.querySelector('#home .kicker').textContent = (endlessTrial ? 'Infinito · Treino · ' : 'Treino · ') + 'Onda ' + waveNumber(number);
       document.querySelector('#home p').textContent = weapon.name + (demoSlots.length
         ? ' com ' + demoSlots.map(id => Passives.catalog[id].final).join(' e ') + '. '
         : ' com Órbita e Cometa. ') +
         (duo ? 'P2 usa ' + testLoadout(1).weapon.name + '. ' : '') + 'O treino não altera a campanha.';
       el('weaponName').textContent = weapon.name;
       Arena.weaponIcon(weapon, 0);
-      el('start').lastChild.textContent = demoSlots.length ? ' Testar passivas' : ' Testar ' + weapon.name;
+      el('start').lastChild.textContent = endlessTrial ? ' Testar infinito' : demoSlots.length ? ' Testar passivas' : ' Testar ' + weapon.name;
       return;
     }
     if (waveThreeTest) {
@@ -994,7 +1009,86 @@
   window.addEventListener('campaignpaths', () => {
     if (state === 'map' && progressStamp() !== mapProgress) mapRoom();
   });
-  const homeActions = ['start', 'map', 'garage', 'inventory', 'bestiary'];
+  const homeActions = ['start', 'map', 'garage', 'inventory', 'bestiary', 'crew', 'combos'];
+  function atlas(index) {
+    const art = document.createElement('i');
+    art.className = 'atlas';
+    art.setAttribute('aria-hidden','true');
+    art.style.setProperty('--col',index%4);
+    art.style.setProperty('--row',Math.floor(index/4));
+    return art;
+  }
+  function crewRoom(index = 0) {
+    game = null;
+    setState('crew');
+    const roles = Campaign.extra.roles;
+    dialog(journeyLabel() + ' · P' + (index+1),'Operadores',
+      [training ? 'Todos disponíveis para testar. A seleção do treino é temporária.' :
+        'Desbloqueie especialidades na campanha. Seus equipamentos continuam ativos.'],
+      [...Expedition.roles.map(([name,trait,challenge,unlocked],id) => {
+        const open = training || unlocked(Campaign.kills);
+        return [name, open ? async () => {
+          if (training) practiceRoles[index]=id;
+          else await Campaign.configure(s => { s.roles[index]=id; });
+          if (state==='crew') crewRoom(index);
+        } : null, open ? trait : challenge];
+      }),['Voltar à base',home]]);
+    const buttons = el('modalBtns').children;
+    Expedition.roles.forEach((r,i) => {
+      const b=buttons[i];
+      b.prepend(atlas(i));
+      b.dataset.role=i;
+      b.setAttribute('aria-pressed',String((training ? practiceRoles : roles)[index]===i));
+    });
+    if (duo) {
+      const tabs=document.createElement('div');
+      tabs.className='book-filters';
+      [0,1].forEach(i=>{
+        const b=document.createElement('button');
+        b.textContent='P'+(i+1)+' · '+Expedition.roles[(training?practiceRoles:roles)[i]][0];
+        b.setAttribute('aria-pressed',String(index===i));
+        b.onclick=()=>crewRoom(i);
+        tabs.append(b);
+      });
+      el('modalText').append(tabs);
+    }
+    buttons[(training ? practiceRoles : roles)[index]].focus({preventScroll:true});
+  }
+  const practiceRoles = [0,0];
+  function comboRoom() {
+    game=null;
+    setState('combos');
+    const bits=Campaign.extra.discovered;
+    const found=Expedition.combos.filter((_,i)=>bits & 1<<i).length;
+    const best=Math.max(0,...Object.values(Campaign.extra.records));
+    dialog(journeyLabel()+' · '+found+'/6 descobertas','Livro de sinergias',
+      ['Combine as habilidades na mesma fase. Na Dupla, o parceiro pode completar o par.',
+       'Recorde infinito da jornada · '+(best ? 'Onda '+best : 'Ainda sem registro')],[['Voltar à base',home]]);
+    const list=document.createElement('div');
+    list.className='recipes';
+    Expedition.combos.forEach(([title,recipe,desc,a,b],i)=>{
+      const seen=!!(bits & 1<<i);
+      const row=document.createElement('div');
+      row.className=seen?'known':'';
+      for (const part of [a,b]) {
+        const art=new Image();
+        art.src='equip-'+part+'.webp';
+        art.alt='';
+        row.append(art);
+      }
+      const name=document.createElement('strong');
+      name.textContent=(seen?'✦ ':'')+title;
+      const text=document.createElement('span');
+      text.textContent=recipe;
+      const note=document.createElement('small');
+      note.textContent=seen?desc:'Ative na campanha para revelar o efeito.';
+      row.append(name,text,note);
+      list.append(row);
+    });
+    el('modalText').append(list);
+  }
+  el('crew').onclick=()=>crewRoom();
+  el('combos').onclick=comboRoom;
   function initialJourney() {
     const requested = params.get('jornada');
     if (requested === 'solo' || requested === 'dupla') return requested;
@@ -1040,6 +1134,8 @@
     showSelected();
     if (!initial) return;
     if (params.get('base') === 'mapa') mapRoom();
+    else if (params.get('base') === 'operadores') crewRoom();
+    else if (params.get('base') === 'sinergias') comboRoom();
     else if (params.get('base') === 'bestiario') bookRoom();
     else if (params.get('base') === 'oficina') garage();
     else if (params.get('base') === 'equipamentos') {
@@ -1142,6 +1238,11 @@
         }
       }
     }
+    Expedition.init(game,training ? practiceRoles : Campaign.extra.roles,Campaign.extra.numbers);
+    if (trialElement && endlessTrial) {
+      game.wave = 10;
+      game.endless = true;
+    }
     nextWave();
     if (waveThreeTest) {
       // Stage two packs so the wave-three test starts with enemies in the arena.
@@ -1163,9 +1264,17 @@
     game.wave++;
     Elements.reset(game);
     Passives.reset(game, clock);
+    const found = Expedition.newWave(game, params.get('evento'));
+    if (found.length) {
+      game.found.push(...found);
+      if (!game.training) Campaign.configure(extra => {
+        for (const i of found) extra.discovered |= 1 << i;
+      });
+    }
     game.floorMarks = [];
-    game.bossRemaining = game.wave === waves.length;
-    game.pending = Balance.waveCount(waves[game.wave - 1], game.sector, duo, game.rules);
+    game.bossRemaining = game.wave === waves.length || (game.endless && game.rank % 3 === 0);
+    game.pending = Balance.waveCount(waves[Math.min(game.wave,10) - 1], game.sector, duo, game.rules) +
+      Math.min(75, game.rank * 4);
     game.spawnIn = 1.05;
     game.overloads.length = 0;
     game.overloadIn = 4.1;
@@ -1183,18 +1292,27 @@
     game.bursts.length = 0;
     game.pools = [];
     game.arcs = [];
+    const awakening=[];
     for (const p of game.players) {
       if (!p.hp) setIntegrity(p, 2);
       else if (game.wave > 1 && game.wave % 2 === 1) setIntegrity(p, p.hp + 1);
-      p.safe = 1.5;
+      p.safe = p.role===0 ? 1.8 : 1.5;
       p.spray = p.shot = p.recoil = p.walkBlend = 0;
       if (p.weapon.ultimate && p.transformedAt === undefined) {
         p.transformedAt = clock;
+        awakening.push(p);
         tone(520, 1040, .34, 'triangle', .057);
         tone(780, 1560, .5, 'sine', .042);
       }
     }
     setState('play');
+    if (awakening.length) {
+      const banner = el('awakening');
+      banner.querySelector('img').src='equip-'+awakening[0].weapon.art+'.webp';
+      banner.querySelector('strong').textContent=awakening.map(p=>p.weapon.name).join(' + ');
+      banner.hidden=false;
+      game.spawnIn=1.55;
+    }
     if (game.duel) {
       game.pending = 0;
       callBoss(game.duel === 'mini' ? 'roller' : 'dynamo');
@@ -1225,6 +1343,8 @@
         : waveNotice,
       1.8,
     );
+    if (game.event) announce(Expedition.events[game.event].join(' · '),2.8);
+    if (found.length) announce('✦ '+found.map(i=>Expedition.combos[i][0]).join(' + '),2.4);
     tone(290, 560, 0.14);
   }
   function home() {
@@ -1237,13 +1357,24 @@
     dialog(
       'Pausa',
       'Partida pausada',
-      game.players.flatMap(p => p.slots.map(id => {
+      ['Nível '+game.level+' · Crítico '+Balance.format(5.5+(game.level-1)*.5)+'% · Dano ×1,65',
+        ...(game.active.length ? ['✦ '+game.active.map(i=>Expedition.combos[i][0]).join(' · ')] : []),
+        ...game.players.map(p=>'P'+(p.index+1)+' · '+Expedition.roles[p.role][0]+(p.relic>=0?' · '+Expedition.relics[p.relic][0]:'')+
+          ' · '+Math.round(p.stats.damage)+' de dano · '+p.stats.kills+' abates'),
+        ...game.players.flatMap(p => p.slots.map(id => {
         const n = p.traits[id], data = Passives.catalog[id];
         return (duo ? 'P' + (p.index + 1) + ' · ' : '') +
           (n === 3 ? '✦ ' + data.final : data.name + (n === 1 ? ' I' : ' II')) + ' · ' + data.notes[n - 1];
-      })),
+      }))],
       [
         ['Continuar', () => setState('play')],
+        ['Números de dano · '+(game.numbers?'Ligados':'Desligados'), () => {
+          game.numbers=!game.numbers;
+          const show=game.numbers;
+          if (!game.training) Campaign.configure(s=>{s.numbers=show;});
+          setState('play');pause();
+          el('modalBtns').children[1].focus();
+        }],
         ['Ver controles', showHelp],
         ['Voltar ao início', home],
       ],
@@ -1268,6 +1399,9 @@
         'Após a onda 2, escolha Órbita ou Cometa. O segundo apoio entra na onda 6. Ambos atacam sozinhos e evoluem nesta fase.',
         'Após as ondas 3 e 5, escolha uma passiva extra. Você pode trocar o trio uma vez por escolha. As passivas chegam ao máximo nas ondas 7 e 9. Consulte os efeitos na pausa.',
         'Depois da carta dourada, procure Serra Planetária e Chuva de Cometas para transformar os dois apoios.',
+        'Veja os pares em Sinergias. Derrote elites para ganhar ouro extra e XP. Cada nível aumenta em 0,5 ponto percentual a chance de crítico.',
+        'Na Dupla, lutem perto para ganhar 12% de cadência. Fique junto do parceiro caído para reanimá-lo. Contra o guardião, ocupem os dois círculos azuis ao mesmo tempo.',
+        'Na onda 4, escolha uma relíquia ou passe. O mercador aceita apenas ouro recolhido nesta fase. Após a vitória, continue no infinito para disputar o recorde da jornada.',
         'Cada jogador escolhe por conta própria. Você recupera um ponto de integridade ao entrar nas ondas 3, 5, 7 e 9.',
         'Passe sobre corações para recuperar vida e sobre caixinhas roxas para recolher equipamentos comuns. Bichinhos raros deixam moedas e um equipamento de Raro a Mítico, conforme a fase. Na base, equipe as peças ou funda dez da mesma raridade.',
         'As moedas recolhidas na campanha ficam na carteira da equipe mesmo após uma derrota. Gaste o ouro na oficina da base. Uma vitória libera a fase seguinte.',
@@ -1314,7 +1448,60 @@
   function nextChoice() {
     choiceIndex++;
     if (choiceIndex < game.players.length) upgrade();
+    else if (game.wave===game.shopAt) merchant();
     else nextWave();
+  }
+  function merchant() {
+    const run=game;
+    let busy=false;
+    async function buy(price, apply) {
+      if (busy || state!=='upgrade' || run!==game || run.gold<price) return;
+      busy=true;
+      for (const b of el('modalBtns').children) b.disabled=true;
+      const paid=run.training || await Campaign.spend(price);
+      if (game!==run) return;
+      if (!paid) {
+        run.shopAt=0;
+        nextWave();
+        announce('Saldo insuficiente · Ouro preservado');
+        return;
+      }
+      run.gold-=price;
+      run.spent+=price;
+      apply();
+      nextWave();
+    }
+    const price=game.wave===2 ? 3 : 8;
+    const canHeal=game.players.some(p=>p.hp && p.hp<p.maxHp);
+    dialog('Ouro da partida · '+game.gold,'Mercador misterioso',
+      ['Uma compra para a equipe. A oferta vale só nesta fase.'],[
+        ['Kit de campo',canHeal && game.gold>=price ? ()=>buy(price,()=>{
+          for(const p of game.players) if(p.hp) setIntegrity(p,p.hp+2);
+        }) : null,price+' ouro · Cura 2 de vida de cada jogador ativo.','vampiro'],
+        ['Bobina reserva',game.gold>=price+2 ? ()=>buy(price+2,()=>{
+          for(const p of game.players) p.firstShield+=2;
+        }):null,(price+2)+' ouro · Absorve até 2 do próximo golpe de cada jogador.','escudo'],
+        ['Seguir viagem',nextWave,'Guarde o ouro.'],
+      ]);
+  }
+  function relicChoice(p) {
+    const ids=[0,1,2,3].filter(i=>i!==3 || !game.players.some(other=>other.relic===3));
+    const picks=[ids.splice(Math.floor(Math.random()*ids.length),1)[0],ids[Math.floor(Math.random()*ids.length)]];
+    const choose=id=>{
+      if (state!=='upgrade' || game.players[choiceIndex]!==p) return;
+      if (id>=0) Expedition.equip(p,id);
+      nextChoice();
+    };
+    dialog('Achado da onda 04'+(duo?' · P'+(p.index+1):''),'Escolha uma relíquia',
+      ['O efeito dura até o fim da tentativa.'],[
+        ...picks.map(id=>[Expedition.relics[id][0],()=>choose(id),Expedition.relics[id][1]]),
+        ['Passar',()=>choose(-1),'Mantenha sua configuração.'],
+      ]);
+    picks.forEach((id,i)=>{
+      const b=el('modalBtns').children[i];
+      b.dataset.relic=id;
+      b.prepend(atlas(12+id));
+    });
   }
   function showSlots(p, wave) {
     if (!p.slots.length) return;
@@ -1341,7 +1528,8 @@
     dialog(
       'Bônus da onda ' + waveNumber(wave) + (duo ? ' / P' + (p.index + 1) : ''),
       'Escolha uma passiva',
-      ['Evolui na onda ' + (wave + 3) + ' e chega ao máximo na ' + (wave + 4) + '.'],
+      [slot===2 ? 'Bolso dimensional · Evolui na onda 9 e chega ao máximo na 10.'
+        : 'Evolui na onda ' + (wave + 3) + ' e chega ao máximo na ' + (wave + 4) + '.'],
       hand.map(id => {
         const data = Passives.catalog[id];
         return [data.name, () => {
@@ -1361,7 +1549,7 @@
       hint.textContent = '✦ ' + data.final;
       button.append(hint);
     }
-    if (!offset) {
+    if (!offset && deck.length >= 6) {
       const reroll = document.createElement('button');
       reroll.id = 'reroll';
       reroll.textContent = 'Trocar trio · 1 grátis';
@@ -1404,7 +1592,9 @@
           if (state !== 'upgrade' || game.players[choiceIndex] !== p || game.wave !== wave) return;
           if (u.choices) return upgrade(u.choices);
           u.apply(p);
-          if (wave === 3 || wave === 5) return passiveChoice(p, wave, Passives.draw(p));
+          if (wave===4) return relicChoice(p);
+          if (wave === 3 || wave === 5 || (wave===7 && p.relic===2))
+            return passiveChoice(p, wave, Passives.draw(p));
           nextChoice();
         },
         u.desc,
@@ -1465,6 +1655,38 @@
         ]
       : [];
   }
+  function recordWave() {
+    if (!game.endless || game.training) return;
+    const key = game.difficulty+'-'+game.sector, wave=game.wave;
+    return Campaign.configure(extra=>{extra.records[key]=Math.max(extra.records[key] || 0,wave);});
+  }
+  function addReport() {
+    const report=document.createElement('div');
+    report.className='run-report';
+    for(const p of game.players) {
+      const s=p.stats,row=document.createElement('div');
+      const title=document.createElement('strong');
+      title.textContent='P'+(p.index+1)+' · '+Expedition.roles[p.role][0]+' · '+p.weapon.name;
+      const details=document.createElement('small');
+      details.textContent=s.kills+' abates · '+Math.round(s.damage)+' de dano · '+s.critical+' críticos · '+
+        Balance.format(s.heal)+' de cura'+(duo?' · '+s.assists+' assistências · '+s.saves+' resgates':'');
+      row.append(atlas(p.role),title,details);
+      report.append(row);
+    }
+    const best=Object.keys(game.items).map(id=>Equipment.byId.get(id)).sort((a,b)=>b.tier-a.tier)[0];
+    if(best){
+      const label=document.createElement('strong');
+      label.textContent='✦ Melhor achado · '+Equipment.label(best);
+      label.style.color=Equipment.tiers[best.tier].color;
+      report.append(label);
+    }
+    if (game.found.length) {
+      const skills=document.createElement('strong');
+      skills.textContent='✦ '+game.found.map(i=>Expedition.combos[i][0]).join(' · ');
+      report.append(skills);
+    }
+    el('modalText').prepend(report);
+  }
   async function finish(win) {
     if (state !== 'play') return;
     setState(win ? 'won' : 'lost');
@@ -1486,7 +1708,7 @@
         Campaign.sectors[stage].name +
         ' · ' +
         game.rules.name,
-      win && game.training
+      game.endless ? 'Infinito · Onda '+game.wave : win && game.training
         ? 'Treino concluído'
         : final
           ? 'Rede restaurada'
@@ -1504,12 +1726,19 @@
           ' infectados neutralizados e ' +
           game.chains +
           ' saltos de choque.',
+        ...(game.endless ? ['Recorde deste setor · Onda '+Math.max(game.wave,Campaign.extra.records[game.difficulty+'-'+stage]||0)] : []),
         ...lootSummary(),
         game.training
           ? 'Ouro de treino · ' + game.gold
           : 'Ouro guardado nesta tentativa · ' + game.gold,
       ],
       [
+        ...(win && !game.duel ? [['Continuar no infinito',()=>{
+          if (state!=='won' || game!==savedRun) return;
+          game.endless=true;
+          nextWave();
+          recordWave();
+        },'Mantenha suas melhorias. A cada três ondas, dois chefes lutam juntos.']]:[]),
         ...(win && !game.training && !final
           ? [
               [
@@ -1532,6 +1761,7 @@
         ['Escolher modo', home],
       ],
     );
+    addReport();
   }
 
   const entrances = [
@@ -1556,11 +1786,15 @@
     game.bossArrival = kind;
     const arrival = el('arrival');
     const major = kind === 'dynamo';
+    arrival.style.setProperty('--entrance', (game.sector*33+(major?12:186))+'deg');
+    arrival.dataset.sector=game.sector;
+    arrival.style.setProperty('--slide', (game.sector%2?1:-1)*(12+game.sector*2)+'px');
     arrival.querySelector('.sector-icon')?.remove();
     arrival.prepend(guardianIcon(game.sector, major));
     arrival.querySelector('small').textContent =
       'Onda ' + waveNumber(game.wave) + (major ? ' · Guardião' : ' · Minichefe');
-    arrival.querySelector('strong').textContent = Guardians.title(game.sector, major);
+    arrival.querySelector('strong').textContent = Guardians.title(game.sector, major) +
+      (major && game.endless ? ' + '+Guardians.title(game.sector,false) : '');
     arrival.hidden = false;
     if (kind === 'dynamo') game.pending = 1;
     game.gates = [gate];
@@ -1577,7 +1811,7 @@
         ' NO PORTÃO',
       1.55,
     );
-    tone(95, 195, 0.5, 'triangle', 0.09);
+    tone(95+game.sector*8, (major?195:265)+game.sector*19, 0.5, 'triangle', 0.09);
     hud();
   }
   const bossMoves = {
@@ -1589,7 +1823,7 @@
     bolt: 'Raio de retorno',
   };
   function updateBossHud() {
-    const boss = game?.mini || game?.boss,
+    const boss = game?.boss?.hp > 0 ? game.boss : game?.mini,
       node = el('bossHud');
     const visible = state === 'play' && boss?.hp > 0;
     node.hidden = !visible;
@@ -1599,6 +1833,19 @@
     if (bar.max !== boss.maxHp) bar.max = boss.maxHp;
     if (bar.value !== boss.hp) bar.value = boss.hp;
     const name = el('bossName');
+    const second=el('secondBoss');
+    second.hidden=!(game.mini?.hp>0 && game.boss?.hp>0);
+    if (!second.hidden) {
+      second.firstElementChild.textContent=Guardians.title(game.sector,false);
+      second.lastElementChild.max=game.mini.maxHp;
+      second.lastElementChild.value=game.mini.hp;
+    }
+    if (game.relay) {
+      name.textContent=Guardians.title(game.sector,true);
+      el('bossMove').textContent='Circuito duplo';
+      el('bossObjective').textContent='Um jogador em cada círculo azul por 0,7 s.';
+      return;
+    }
     if (boss.sector) {
       const [move, hint] = Guardians.status(boss);
       for (const [node, text] of [
@@ -1671,7 +1918,8 @@
         }
       });
     }
-    let every = waves[game.wave - 1].splitEvery;
+    if (game.event === 'invasao') return [0,1,2,3];
+    let every = waves[Math.min(game.wave,10) - 1].splitEvery;
     if (game.rules.flankFrom && game.wave >= game.rules.flankFrom) every = Math.min(every || 2, 2);
     if (duo && game.wave >= 4) every = 1;
     return every && game.pending > 1 && (game.spawnGroup + 1) % every === 0
@@ -1695,9 +1943,18 @@
       const guardian = game.bossArrival === 'roller' ? game.mini : game.boss;
       // The three cells of the Dínamo must have exact HP boundaries.
       const unit = guardian.kind === 'dynamo' ? 3 : 1;
-      guardian.maxHp = unit * Math.round((guardian.maxHp * game.rules.bossHealth) / unit);
+      guardian.maxHp = unit * Math.round((guardian.maxHp * game.rules.bossHealth * (1+game.rank*.045)) / unit);
       guardian.hp = guardian.maxHp;
       game.enemies.push(guardian);
+      if (guardian === game.boss && duo)
+        game.relay={pads:[{x:5.5,y:6.5},{x:12.5,y:6.5}],progress:0};
+      if (guardian === game.boss && game.endless) {
+        const [mx,my]=entrances[(game.gates[0]+2)%4];
+        game.mini=game.sector ? Guardians.make(game.sector,false,mx,my,game.players.length)
+          : Encounters.makeRoller(mx,my,game.players.length);
+        game.mini.hp=game.mini.maxHp=Math.round(game.mini.hp * game.rules.bossHealth * (1+game.rank*.035));
+        game.enemies.push(game.mini);
+      }
       game.lastGates = game.gates;
       game.gates = [];
       game.doorAge = 0;
@@ -1706,7 +1963,7 @@
       hud();
       return;
     }
-    const wave = waves[game.wave - 1];
+    const wave = waves[Math.min(game.wave,10) - 1];
     const count = Math.min(game.pending, Balance.packSize(wave, duo));
     const gates = game.gates;
     game.lastGates = gates;
@@ -1719,14 +1976,14 @@
       const [gx, gy] = entrances[gate];
       const x = gx + (gate === 0 || gate === 3 ? a : 0),
         y = gy + (gate === 1 || gate === 2 ? a : 0);
-      const kind = Balance.enemyKind(game.wave, game.spawnGroup, i, count);
+      const kind = Balance.enemyKind(Math.min(game.wave,10), game.spawnGroup, i, count);
       const ram = kind === 'ram',
         heavy = kind === 'heavy',
         quick = kind === 'runner';
       const nearestPlayer = nearest({ x, y }, game.players, (p) => p.hp > 0);
       const health =
         (ram ? wave.hp + 6 : heavy ? wave.heavyHp : wave.hp) +
-        Math.floor((game.sector * (game.wave + 2)) / 23);
+        Math.floor((game.sector * (Math.min(game.wave,10) + 2)) / 23);
       game.enemies.push({
         x,
         y,
@@ -1748,6 +2005,7 @@
         headingX: nearestPlayer.x - x,
         headingY: nearestPlayer.y - y,
       });
+      Expedition.spawn(game,game.enemies[game.enemies.length-1],i);
     }
     if (game.rareWave === game.wave && game.spawnGroup === 1) {
       game.rareWave = 0;
@@ -1760,7 +2018,8 @@
     game.warned = false;
     game.pending -= count;
     game.gates = nextGates();
-    game.spawnIn = (wave.interval * game.rules.spawnInterval) / (1 + game.sector * 0.04);
+    game.spawnIn = (wave.interval * game.rules.spawnInterval) /
+      (1 + game.sector * 0.04 + Math.min(.9,game.rank*.055));
     hud();
   }
   function nearest(p, list, accept = () => true) {
@@ -1855,6 +2114,7 @@
     return item;
   }
   function awardGold(value) {
+    if (game.contract) value*=2;
     game.gold += value;
     if (!game.training) Campaign.bank(value);
     el('goldHud').textContent = game.gold + ' ouro';
@@ -1876,10 +2136,17 @@
       if (!player) continue;
       game.drops.splice(i, 1);
       if (drop.kind === 'gold') {
-        awardGold(drop.value);
+        player.stats.coins++;
+        awardGold(drop.value+Number(player.role===5 && player.stats.coins%5===0));
+        if (game.active.includes(5)) player.fever=3;
         tone(880, 1180, 0.075, 'sine', 0.025);
       } else if (heart) {
-        const recovered = Math.min(1 + player.kit.extraHeal, player.maxHp - player.hp);
+        const received = 1 + player.kit.extraHeal + (player.role===4 ? .5 : 0);
+        const recovered = Math.min(received, player.maxHp - player.hp);
+        if (player.pact) {
+          const owner=game.players.find(q=>q.hp && q.barrier>0);
+          if (owner) owner.barrier=Math.max(0,owner.barrier-5*(received-recovered));
+        }
         setIntegrity(player, player.hp + recovered);
         hud();
         tone(520, 790, 0.16);
@@ -1948,6 +2215,8 @@
     return { e, point: e || { x: p.x + dx * range, y: p.y + dy * range } };
   }
   function burst(x, y, kind, target = null, source = null, delay = 0, chain = false) {
+    if (kind==='perk-reacao' && game.active.includes(0))
+      Expedition.field(game,'fire',{x,y},1.85,2.4,target);
     if (game.bursts.length >= 90) game.bursts.shift();
     game.bursts.push({
       x,
@@ -1985,6 +2254,8 @@
   }
   function strike(e, source, damage, electric, shooter = source, delay = 0, effect = null) {
     if (e.hp <= 0) return false;
+    damage=Expedition.beforeHit(game,e,shooter,damage,electric,effect);
+    if (!damage) return false;
     if (!electric && !effect && e.kind === 'rare') damage += shooter.kit.rareDamage;
     const dealt = e.sector
       ? Guardians.strike(e, damage, game.damageBonus)
@@ -1993,7 +2264,9 @@
       if (e === game.boss) e.shieldHit = 0.14;
       return false;
     }
+    const before=e.hp;
     e.hp = Math.max(0, Balance.roundHp(e.hp - Balance.roundHp(dealt)));
+    Expedition.afterHit(game,e,shooter,before-e.hp);
     if (e === game.boss || e === game.mini) updateBossHud();
     const impact = { at: clock + delay, dx: e.x - source.x, dy: e.y - source.y };
     if (effect) {
@@ -2024,7 +2297,8 @@
     const { e, point } = target(p, weaponRange(p));
     if (requireTarget && !e) return;
     Passives.echo(game, p, e, point);
-    p.shot = Math.min(p.shot, 0) + Balance.shotInterval(p, game.attackBonus);
+    const rate=game.attackBonus*(p.relic===0?1.35:1)*(game.paired>0?1.12:1);
+    p.shot = Math.min(p.shot, 0) + Balance.shotInterval(p, rate);
     p.recoil = weapon.kind === 'pistol' ? Arena.timing.pistolRecoil : Arena.timing.emitterRecoil;
     if (distance(p, point) > 0.001) {
       p.shotHeadingX = point.x - p.x;
@@ -2181,7 +2455,7 @@
       y: clamp(p.y + (point.y - p.y) * v, 0.2, 12.8),
       sourceX: p.x,
       sourceY: p.y,
-      r: p.radius + p.kit.foamRadius,
+      r: (p.radius + p.kit.foamRadius) * (p.role===2?1.2:1),
       life: Arena.timing.foamLife,
     };
     game.pools.push(f);
@@ -2246,7 +2520,8 @@
     if (!p.hp) return;
     const velocity = readMovement(p);
     const a = p.index === 0;
-    const stride = Balance.playerSpeed * dt * game.moveBonus * (p.terrainSpeed ?? 1);
+    const stride = Balance.playerSpeed * dt * game.moveBonus * (p.terrainSpeed ?? 1) *
+      (p.relic===0 ? .85 : 1)*(p.fever>0?1.22:1);
     const oldX = p.x,
       oldY = p.y;
     p.x = clamp(p.x + velocity.x * stride, 0.35, 17.65);
@@ -2266,6 +2541,7 @@
       p.segmentChangedAt[i] = clock;
       p.segmentHealed[i] = next > p.hp;
     }
+    if (next>p.hp && p.stats) p.stats.heal+=next-p.hp;
     p.hp = next;
   }
   function hurtPlayer(p, amount) {
@@ -2290,12 +2566,12 @@
       announce(
         'P' +
           (p.index + 1) +
-          (game.wave === waves.length ? ' fora de combate' : ' retorna na próxima onda'),
+          ' · Aproxime-se para reanimar',
       );
   }
   function overloads(dt) {
     if (game.wave < 4 || game.bossArrival || game.boss || game.mini) return;
-    const pressure = (game.wave - 4) / (waves.length - 4);
+    const pressure = (Math.min(game.wave,10) - 4) / (waves.length - 4);
     game.overloadIn -= dt;
     if (game.overloadIn <= 0 && (game.pending || game.enemies.length)) {
       const live = game.players.filter((p) => p.hp > 0);
@@ -2330,10 +2606,15 @@
     tone(pitch, pitch * 1.25, 0.15, 'sine', 0.035);
   }
   function step(dt) {
+    if (game.elapsed>1.35 && !el('awakening').hidden) el('awakening').hidden=true;
+    const locked=game.relay;
+    Expedition.step(game, dt, strike, hurtPlayer, setIntegrity);
+    if (state!=='play') return;
+    if (locked && !game.relay) {updateBossHud();tone(410,910,.28);}
     game.doorAge += dt;
     for (const b of game.bursts) b.age += dt;
     game.bursts = game.bursts.filter((b) => b.age < b.duration);
-    if ((game.pending > 0 || game.bossArrival) && !game.mini) {
+    if ((game.pending > 0 || game.bossArrival) && !game.mini && game.enemies.length<95) {
       game.spawnIn -= dt;
       if (!game.warned && game.spawnIn < 0.72) {
         tone(310, 280, 0.13, 'sine', 0.035);
@@ -2366,11 +2647,16 @@
           game.bursts.push({ kind: 'finale', x: e.x, y: e.y, age: fall.age, duration: .5, seed: fall.seed });
         }
         game.kills++;
+        Expedition.death(game,e);
         if (!game.training) {
           const id = Bestiary.idFor(e, game);
           if (id) {
             const counts = (game.pendingKills ??= Object.create(null));
             counts[id] = (counts[id] || 0) + 1;
+            if (e.elite!==undefined) {
+              const key='elite-'+e.elite;
+              counts[key]=(counts[key] || 0)+1;
+            }
           }
         }
         Passives.killed(game, e, (p, hp) => {
@@ -2380,7 +2666,7 @@
         }, burst);
         rollDrop(e);
         if (e === game.mini || e === game.boss) {
-          game.traps.length = 0;
+          if (!(game.mini?.hp>0 || game.boss?.hp>0)) game.traps.length = 0;
           game.bursts.push({
             kind: 'guardianFall',
             sector: game.sector,
@@ -2419,6 +2705,7 @@
         } else advanceWalk(e, x, y, dt, 6.2);
         continue;
       }
+      if (e.frozen>0 || (e===game.boss && game.relay)) continue;
       if (e.sector || e.kind === 'ram' || e.kind === 'roller' || e.kind === 'dynamo') {
         const beforeX = e.x,
           beforeY = e.y,
@@ -2464,7 +2751,7 @@
         }
       }
       const d = Math.max(0.01, distance(e, p)),
-        speed = e.speed * Math.min(Elements.slow(e), Passives.slow(e, game.players),
+        speed = e.speed * (e.rally?1.22:1) * Math.min(Elements.slow(e), Passives.slow(e, game.players),
           e.wet > 0 ? (e.heavy ? 0.68 : 0.42) : 1);
       const oldX = e.x,
         oldY = e.y;
@@ -2498,6 +2785,10 @@
       (game.clearIn -= dt) <= 0
     ) {
       if (game.bossRemaining) callBoss('dynamo');
+      else if (game.endless) {
+        nextWave();
+        recordWave();
+      }
       else if (game.wave === waves.length || game.duel) finish(true);
       else {
         choiceIndex = 0;
@@ -2570,7 +2861,7 @@
       else if (state === 'specimen') bookRoom(bookCategory, activeEntry.id);
       else if (state === 'inventory') gearSlot ? inventory(null, gearSlot) : home();
       else if (state === 'forge') forgeBase ? forge() : inventory();
-      else if (state === 'map' || state === 'garage' || state === 'bestiary') home();
+      else if (['map','garage','bestiary','crew','combos'].includes(state)) home();
     }
     if (ev.key === 'Tab' && !el('overlay').hidden) {
       const controls = el('overlay').querySelectorAll(
@@ -2674,8 +2965,11 @@
     const dt = Math.min(0.06, (time - last) / 1000);
     last = time;
     if (state === 'play') {
-      clock += dt;
-      step(dt);
+      if (game.hitStop>0 && !reduceMotion.matches) game.hitStop-=dt;
+      else {
+        clock += dt;
+        step(dt);
+      }
       if (game?.pendingKills) {
         Campaign.recordKills(game.pendingKills);
         game.pendingKills = null;
@@ -2684,6 +2978,7 @@
     if (state !== 'home' || !showingCover) Arena.render(game, clock);
     requestAnimationFrame(tick);
   }
+  const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
   if (touchDevice && !waveThreeTest) el('duo').textContent = 'Dupla no teclado';
   document.body.dataset.state = 'home';
   requestAnimationFrame(tick);

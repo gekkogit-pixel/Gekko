@@ -25,7 +25,7 @@ const Elements = (() => {
   }
   function position(p, dt) {
     for (const gear of p.gears) {
-      gear.angle += dt * orbit.speed * (gear.outer ? -.8 : 1);
+      gear.angle += dt * orbit.speed * (gear.outer ? -.8 : 1) * (p.haste || 1);
       const radius = gear.outer ? 2.38 : orbit.radius;
       gear.x = p.x + Math.cos(gear.angle) * radius;
       gear.y = p.y + Math.sin(gear.angle) * radius;
@@ -68,7 +68,7 @@ const Elements = (() => {
       }
     }
     if (!target) return;
-    p.cometTime = comet.interval[p.comet] * (p.cometBoost ? .8 : 1);
+    p.cometTime = comet.interval[p.comet] * (p.cometBoost ? .8 : 1) / (p.haste || 1);
     launch(game, p, 'comet', target, target);
     if (p.cometBoost && second) launch(game, p, 'comet', second, second, true);
   }
@@ -103,7 +103,8 @@ const Elements = (() => {
     }
     const center = landed ? target : { x: shot.tx, y: shot.ty };
     if (p.weapon.level !== 2) return;
-    const radius = shot.ultimate ? (kind === 'fire' ? 2.25 : 2.45) : kind === 'fire' ? 1.78 : 2.1;
+    const radius = (shot.ultimate ? (kind === 'fire' ? 2.25 : 2.45) : kind === 'fire' ? 1.78 : 2.1) *
+      (p.role === 2 ? 1.2 : 1);
     const nearby = game.enemies.filter(e => e !== target && e.hp > 0 && distance(e, center) <= radius);
     nearby.sort((a, b) => distance(a, center) - distance(b, center));
     const splash = Balance.splashDamage(p);
