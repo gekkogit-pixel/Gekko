@@ -85,6 +85,7 @@ const ElementArt = (() => {
     a.x += shot.launchX;
     a.y += shot.launchY;
     b.y -= view.aimHeight;
+    if (shot.ultimate) return FinalArt.projectile(c, shot, a, b, u, reduced);
     const dx = b.x - a.x, dy = b.y - a.y;
     const arc = !reduced && auto ? 9 : 0;
     const x = a.x + dx * u, y = a.y + dy * u - arc * 4 * u * (1 - u);
@@ -120,7 +121,7 @@ const ElementArt = (() => {
     c.save();
     c.translate(p.x, p.y);
     if (flash) {
-      const color = palette[e.elementHit.kind] || palette.fire;
+      const color = palette[e.elementHit.kind === 'max-ice' ? 'ice' : e.elementHit.kind] || palette.fire;
       StageArt.light(c, color[0], 0, -11, 14, 17, (1 - age / .14) * (reduced ? .25 : .7));
     }
     if (e.chill > 0) {

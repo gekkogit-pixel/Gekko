@@ -97,12 +97,10 @@ const Balance = (() => {
   const playerSpeed = 2.85 * Math.SQRT2;
   const chain = { dryHops: 2, wetHops: 5, dryDamage: 2, wetDamage: 3 };
   function directDamage(player, wet) {
-    return (
-      player.weapon.damage +
-      (player.weapon.kind === 'pistol'
-        ? power[player.pistolPower]
-        : power[player.power] + Number(wet && (player.weapon.kind === 'shock' || player.weapon.kind === 'chain')))
-    );
+    const { weapon } = player;
+    const bonus = weapon.kind === 'pistol' ? power[player.pistolPower] : power[player.power];
+    const base = weapon.damage + bonus + Number(!!wet && (weapon.kind === 'shock' || weapon.kind === 'chain'));
+    return weapon.ultimate ? roundHp(base * 1.6 + 1) : base;
   }
   const shotInterval = (player, rate) => (player.weapon.interval * player.intervalScale) / rate;
   const waves = [
@@ -246,13 +244,60 @@ const Balance = (() => {
     ice: { name: 'Glacial', kind: 'ice', level: 1, damage: 2, interval: .38, range: 6.2 },
     ice2: { name: 'Nevasca', kind: 'ice', level: 2, damage: 3, interval: .38, range: 6.6 },
   };
+  const finals = {
+    pistol: { name: 'Estrela Solar', desc: 'A estrela atravessa dois alvos e ricocheteia em um terceiro.' },
+    chain: { name: 'Tempestade', desc: 'O raio se divide em dois e ganha um salto extra. Até sete alvos com espuma.' },
+    fire: { name: 'Meteoro', desc: 'Um meteoro explode no alvo e incendeia até quatro vizinhos.' },
+    ice: { name: 'Zero Absoluto', desc: 'Cristais atingem até cinco alvos. Até 60% de lentidão por 1,6 s.' },
+  };
+  const finalKind = p => p.weapon.kind === 'shock' ? 'chain' : p.weapon.kind;
+  function mastery(p) {
+    if (p.weapon.ultimate) return 5;
+    if (p.weapon.kind === 'pistol') return p.weapon.level - 1 + p.pistolPower;
+    const stage = p.weapon.kind === 'chain' ? 2 : p.weapon.level || 1;
+    const reach = p.jump >= jumpLimit ? 2 : p.jump > 3.6 ? 1 : 0;
+    return stage + p.power + p.emitterLevel + reach;
+  }
+  function finalForm(p) {
+    const kind = finalKind(p);
+    return { ...p.weapon, name: finals[kind].name, art: 'max-' + kind, ultimate: true };
+  }
+  function finalOption(p) {
+    const next = finalForm(p);
+    return {
+      ...equipOption(next, finals[next.kind].desc),
+      ultimate: true,
+      damage: format(directDamage(p, false)) + ' → ' +
+        format(directDamage({ ...p, weapon: next }, false)) + ' de dano',
+    };
+  }
+  function masteryOptions(p) {
+    if (p.weapon.ultimate) {
+      const options = [];
+      if (!p.gearBoost) options.push({
+        art: 'orbit', title: 'Órbita reforçada', desc: 'Cada engrenagem causa 25% mais dano por contato.',
+        apply(player) { player.gearBoost = true; },
+      });
+      if (!p.cometBoost) options.push({
+        art: 'comet', title: 'Cometa veloz', desc: 'Reduz em 20% a espera entre cometas.',
+        apply(player) { player.cometBoost = true; },
+      });
+      if (p.radius < 4.7) options.push(foamUpgrade);
+      return options;
+    }
+    if (mastery(p) < 4) return null;
+    const choices = [finalOption(p)];
+    if (p.radius < 4.7) choices.push(foamUpgrade);
+    return choices;
+  }
   const supports = {
     orbit: { name: 'Órbita', damage: [0, 1.5, 2, 2.5], radius: 1.55, speed: 2.95 },
     comet: { name: 'Cometa', damage: [0, 2, 3, 4], interval: [0, 1.4, 1.06, .84], range: 6.8 },
   };
   const burnInterval = .28;
   function splashDamage(player) {
-    return 1 + power[player.power] * (player.weapon.kind === 'fire' ? .45 : .30);
+    const base = 1 + power[player.power] * (player.weapon.kind === 'fire' ? .45 : .30);
+    return player.weapon.ultimate ? base * 1.6 : base;
   }
   function supportLevel(player, kind, wave) {
     if (!player.firstSupport) return 0;
@@ -280,7 +325,7 @@ const Balance = (() => {
   function equipOption(weapon, desc) {
     return {
       title: weapon.name,
-      art: weapon.kind,
+      art: weapon.art || weapon.kind,
       desc,
       apply: (p) => {
         p.weapon = weapon;
@@ -289,10 +334,13 @@ const Balance = (() => {
   }
   function workshopOptions(player, finalShop, wave) {
     if (wave >= 2 && !player.firstSupport) return supportOptions;
+    const finish = masteryOptions(player);
+    if (finish && (player.weapon.ultimate || player.weapon.kind !== 'pistol')) return finish;
     const options = [];
     const weapon = player.weapon;
     if (weapon.kind === 'pistol') {
-      if (weapon.level < 3) {
+      if (finish) options.push(...finish);
+      else if (weapon.level < 3) {
         options.push(
           weapon.level === 1
             ? equipOption(
@@ -367,7 +415,10 @@ const Balance = (() => {
           },
         });
     }
-    if (player.radius < 4.7) options.push(foamUpgrade);
+    // Require the second form before a third secondary upgrade can fill the track.
+    if ((weapon.kind === 'shock' || (weapon.kind !== 'pistol' && weapon.level === 1)) &&
+        mastery(player) === 3) options.length = 1;
+    if (!finish && player.radius < 4.7) options.push(foamUpgrade);
     if (options.length < 3 && weapon.kind === 'chain' && player.jump < jumpLimit)
       options.push({
         title: 'Alcance condutor',
@@ -384,6 +435,10 @@ const Balance = (() => {
     return options.slice(0, 3);
   }
   return {
+    finals,
+    finalKind,
+    finalForm,
+    mastery,
     supports,
     burnInterval,
     splashDamage,

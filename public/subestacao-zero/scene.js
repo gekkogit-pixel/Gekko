@@ -305,7 +305,8 @@ const Arena = (() => {
   }
   const toolImages = {};
   const displayedTools = new Map();
-  for (const kind of ['pistol', 'shock', 'chain', 'foam', 'fire', 'ice']) {
+  for (const kind of ['pistol', 'shock', 'chain', 'foam', 'fire', 'ice',
+      'max-pistol', 'max-chain', 'max-fire', 'max-ice']) {
     const img = new Image();
     toolImages[kind] = img;
     img.onload = () => {
@@ -1182,7 +1183,7 @@ const Arena = (() => {
       pistol = arc.kind === 'pistol' || arc.kind === 'pierce';
     if (arc.kind === 'pistol') {
       const span = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-      spentCase(c, a, (b.x - a.x) / span, (b.y - a.y) / span, age, arc.seed);
+      if (!arc.ultimate) spentCase(c, a, (b.x - a.x) / span, (b.y - a.y) / span, age, arc.seed);
       if (age >= timing.tracerLife) return;
     }
     const shooter = arc.shooter ?? arc.sourceActor;
@@ -1207,7 +1208,8 @@ const Arena = (() => {
     c.translate(a.x, a.y);
     c.rotate(angle);
     c.globalAlpha = alpha;
-    if (pistol) {
+    if (arc.ultimate) FinalArt.beam(c, arc, length, age, motion.matches);
+    else if (pistol) {
       const travel = timing.bulletTravel * (arc.kind === 'pierce' ? 0.7 : 1);
       const head = motion.matches ? 1 : Math.min(1, 0.12 + age / travel);
       const tail = motion.matches ? 0 : Math.max(0, (age - 0.018) / (timing.tracerLife - 0.018));
@@ -1337,6 +1339,7 @@ const Arena = (() => {
     }
     const age = b.age;
     if (age < 0) return;
+    if (b.kind.startsWith('max-')) return FinalArt.impact(c, camera, b, motion.matches);
     if (ElementArt.impact(c, camera, b, motion.matches)) return;
     const p = project(b.target?.x ?? b.x, b.target?.y ?? b.y),
       u = age / b.duration,
@@ -1700,6 +1703,8 @@ const Arena = (() => {
     } else {
       for (const a of showcase) if (a.life > 0 && a.life <= a.duration) shotEffect(ctx, a);
     }
+    if (state) for (const p of state.players)
+      if (p.weapon.ultimate) FinalArt.reveal(ctx, camera, p, t, motion.matches, state.players[1 - p.index]);
     playerMarkers(world.players, !home, t);
   }
   function previewGear(canvas, outfits, back) {
@@ -1758,8 +1763,10 @@ const Arena = (() => {
     setUniform(outfits) {
       for (const p of demo.players) p.outfit = outfits[p.index] ?? outfits[0];
     },
-    weaponIcon: (weapon, index, item) =>
-      icon(index === 0 ? '#gunIcon' : '#partnerIcon', weapon.kind, weapon.level, item),
+    weaponIcon(weapon, index, item) {
+      if (weapon.ultimate) Grip.warmFinals();
+      icon(index === 0 ? '#gunIcon' : '#partnerIcon', weapon.art || weapon.kind, weapon.level, item);
+    },
     cols,
     rows,
     project,

@@ -254,8 +254,21 @@
       ? params.get('duelo')
       : null;
   let rarePractice = training && !duel && params.get('teste') === 'raro';
-  let trialElement = training && !duel && (params.get('teste') === 'fogo' ? 'fire' :
-    params.get('teste') === 'gelo' ? 'ice' : null);
+  const testWeapons = { fogo: 'fire', gelo: 'ice', choque: 'chain', pistola: 'pistol' };
+  let trialElement = training && !duel && Object.hasOwn(testWeapons, params.get('teste'))
+    ? testWeapons[params.get('teste')] : null;
+  const testMax = params.get('max') === '1';
+  function testLoadout(index) {
+    const other = { fire: 'ice', ice: 'fire', chain: 'pistol', pistol: 'chain' };
+    const kind = index ? other[trialElement] : trialElement;
+    const weapon = { fire: weapons.fire2, ice: weapons.ice2, chain: weapons.chain, pistol: weapons.pistol3 }[kind];
+    return {
+      weapon: testMax ? Balance.finalForm({ weapon }) : weapon,
+      firstSupport: kind === 'fire' || kind === 'pistol' ? 'orbit' : 'comet',
+      pistolPower: kind === 'pistol' ? 2 : 0,
+      power: kind === 'pistol' ? 0 : 2,
+    };
+  }
   let ready = false;
   const journeyLabel = () => (duo ? 'Jornada Dupla' : 'Jornada Solo');
   // Keep the live map preview for training, later sectors and slow image loads.
@@ -273,11 +286,11 @@
       'FASE ' + waveNumber(selected + 1) + ' / ' + sector.name.toUpperCase();
     el('arena').setAttribute('aria-label', sector.name + ' · vista de cima');
     if (trialElement) {
-      const weapon = weapons[trialElement + '2'];
+      const weapon = testLoadout(0).weapon;
       el('health').firstChild.textContent = '07 ';
       document.querySelector('#home .kicker').textContent = 'Treino · Onda 07';
       document.querySelector('#home p').textContent = weapon.name + ' com Órbita e Cometa. ' +
-        (duo ? 'P2 testa o outro elemento. ' : '') + 'O treino não altera a campanha.';
+        (duo ? 'P2 usa ' + testLoadout(1).weapon.name + '. ' : '') + 'O treino não altera a campanha.';
       el('weaponName').textContent = weapon.name;
       Arena.weaponIcon(weapon, 0);
       el('start').lastChild.textContent = ' Testar ' + weapon.name;
@@ -335,6 +348,7 @@
     const url = new URL(location.href);
     url.searchParams.set('dificuldade', difficulty);
     url.searchParams.delete('teste');
+    url.searchParams.delete('max');
     if (rarePractice) url.searchParams.set('teste', 'raro');
     if (openMap) url.searchParams.set('base', 'mapa');
     else url.searchParams.delete('base');
@@ -1114,14 +1128,7 @@
       });
     }
     if (trialElement) {
-      for (const p of game.players) {
-        const flame = (trialElement === 'fire') !== (p.index === 1);
-        p.weapon = flame ? weapons.fire2 : weapons.ice2;
-        p.firstSupport = flame ? 'orbit' : 'comet';
-        p.power = 2;
-        p.emitterLevel = 1;
-        p.intervalScale = Balance.emitterIntervals[1];
-      }
+      for (const p of game.players) Object.assign(p, testLoadout(p.index));
     }
     nextWave();
     if (waveThreeTest) {
@@ -1168,6 +1175,11 @@
       else if (game.wave > 1 && game.wave % 2 === 1) setIntegrity(p, p.hp + 1);
       p.safe = 1.5;
       p.spray = p.shot = p.recoil = p.walkBlend = 0;
+      if (p.weapon.ultimate && p.transformedAt === undefined) {
+        p.transformedAt = clock;
+        tone(520, 1040, .34, 'triangle', .057);
+        tone(780, 1560, .5, 'sine', .042);
+      }
     }
     setState('play');
     if (game.duel) {
@@ -1235,6 +1247,7 @@
         'No toque · Aponte com o direcional, segure Tiro ou Choque e toque em Espuma.',
         'Os portões acesos anunciam a horda. Na subestação, as descargas começam na quarta onda. Nos outros setores, a armadilha local marca o chão antes de agir.',
         'Na oficina, melhore a pistola ou toque em Trocar de arma para escolher choque, fogo ou gelo.',
+        'Quatro melhorias na mesma arma liberam a carta dourada da forma máxima. Espuma e apoios evoluem à parte.',
         'Após a onda 2, escolha Órbita ou Cometa. O segundo apoio entra na onda 6. Ambos atacam sozinhos e evoluem nesta fase.',
         'Cada jogador escolhe por conta própria. Você recupera um ponto de integridade ao entrar nas ondas 3, 5, 7 e 9.',
         'Passe sobre corações para recuperar vida e sobre caixinhas roxas para recolher equipamentos comuns. Bichinhos raros deixam moedas e um equipamento de Raro a Mítico, conforme a fase. Na base, equipe as peças ou funda dez da mesma raridade.',
@@ -1282,7 +1295,9 @@
     const p = game.players[choiceIndex];
     const wave = game.wave;
     const options = branch || workshopOptions(p, wave === waves.length - 1, wave);
-    const support = options[0].art === 'orbit';
+    const support = !p.firstSupport && options[0].art === 'orbit';
+    const readyToEvolve = !!options[0].ultimate;
+    const remaining = waves.length - wave - Number(!p.firstSupport);
     const briefing = wave === waves.length - 1
       ? Guardians.title(game.sector, true) + ' · ' + Guardians.briefing(game.sector, true)
       : wave === 5
@@ -1292,14 +1307,17 @@
           : '';
     const next = supportSummary(p, wave + 1);
     const lines = branch
-      ? ['A arma escolhida substitui a pistola até o fim desta fase.']
+      ? [remaining >= 5
+          ? 'A arma escolhida substitui a pistola e começa com 1 de 4 melhorias.'
+          : 'A troca é definitiva. Já não há ondas suficientes para a forma máxima do novo elemento.']
       : support
         ? ['O primeiro apoio chega na próxima onda e evolui até o nível III. O outro entra na onda 6.', ...lootSummary()]
         : [p.weapon.name + (next ? '  ·  ' + next : '') + '  ·  Onda ' + waveNumber(wave + 1),
             ...(briefing ? [briefing] : []), ...lootSummary()];
     dialog(
       'Onda ' + waveNumber(wave) + ' concluída' + (duo ? ' / P' + (p.index + 1) : ''),
-      branch ? 'Escolha o elemento' : support ? 'Qual apoio vem primeiro?' : 'Escolha uma melhoria',
+      branch ? 'Escolha o elemento' : support ? 'Qual apoio vem primeiro?'
+        : readyToEvolve ? 'Evolução máxima' : 'Escolha uma melhoria',
       lines,
       options.map((u) => [
         u.title,
@@ -1315,7 +1333,38 @@
         u.art ?? p.weapon.kind,
       ]),
     );
+    if (readyToEvolve) {
+      Grip.warmFinals();
+      const card = el('modalBtns').firstElementChild;
+      card.classList.add('ultimate-card');
+      const boost = document.createElement('span');
+      boost.className = 'final-damage';
+      boost.textContent = '✦ ' + options[0].damage;
+      card.append(boost);
+    } else if (!branch && !p.weapon.ultimate && Balance.mastery(p) + remaining >= 5) {
+      const rank = Balance.mastery(p);
+      if (rank >= 3) Grip.warmFinals();
+      const track = document.createElement('div');
+      track.className = 'mastery';
+      const goal = Balance.finals[Balance.finalKind(p)].name;
+      const meter = document.createElement('span');
+      meter.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < 4; i++) {
+        const slot = document.createElement('i');
+        if (i < rank) slot.className = 'filled';
+        meter.append(slot);
+      }
+      track.append('✦ ' + goal, meter, rank + '/4 melhorias');
+      el('modalText').append(track);
+    }
     if (branch) {
+      if (remaining >= 5) for (const card of el('modalBtns').children) {
+        const goal = document.createElement('span');
+        goal.className = 'final-hint';
+        const kind = card.dataset.art === 'shock' ? 'chain' : card.dataset.art;
+        goal.textContent = '✦ ' + Balance.finals[kind].name;
+        card.append(goal);
+      }
       const back = document.createElement('button');
       back.id = 'backToKit';
       back.textContent = '‹ Voltar às melhorias';
@@ -1370,7 +1419,7 @@
           ? 'Vitória sobre ' +
             Guardians.title(stage, game.duel !== 'mini') +
             '. ' +
-            (game.duel ? '' : trialElement ? 'Treino elemental concluído. ' : waves.length + ' ondas contidas. ')
+            (game.duel ? '' : trialElement ? 'Treino de arma concluído. ' : waves.length + ' ondas contidas. ')
           : 'Você chegou à onda ' + game.wave + '. ') +
           game.kills +
           ' infectados neutralizados e ' +
@@ -1833,7 +1882,7 @@
       seed: Math.random() * 6.28,
     });
   }
-  function trace(a, b, kind, elapsed = 0) {
+  function trace(a, b, kind, elapsed = 0, owner = a) {
     const duration = kind === 'pistol'
       ? Arena.timing.caseLife
       : kind === 'pierce' ? Arena.timing.tracerLife : Arena.timing.arcLife;
@@ -1845,6 +1894,7 @@
       sourceActor: kind === 'jump' ? a : null,
       shooter: a.index !== undefined ? a : null,
       targetActor: kind === 'jump' ? b : null,
+      ultimate: !!owner.weapon?.ultimate,
       kind,
       life: duration - elapsed,
       duration,
@@ -1875,7 +1925,8 @@
       e.pistolImpact = impact;
     }
     if (e.hp === 0) e.finalImpact = impact;
-    burst(e.x, e.y, effect || (electric ? 'spark' : 'chip'), electric ? e : null, source, delay,
+    const special = !effect && shooter.weapon.ultimate ? 'max-' + shooter.weapon.kind : null;
+    burst(e.x, e.y, effect || special || (electric ? 'spark' : 'chip'), electric ? e : null, source, delay,
       shooter.weapon.kind === 'chain');
     if (electric) for (const f of game.pools) if (distance(f, e) <= f.r) f.charge = 0.32;
     return true;
@@ -1895,6 +1946,8 @@
     }
     if (weapon.kind === 'fire' || weapon.kind === 'ice') {
       Elements.launch(game, p, weapon.kind, point, e);
+      if (weapon.ultimate) tone(weapon.kind === 'fire' ? 128 : 1480,
+        weapon.kind === 'fire' ? 38 : 2100, .21, 'sine', .05);
       if (weapon.kind === 'fire') {
         tone(205, 54, .18, 'triangle', .09);
         tone(420, 100, .13, 'sawtooth', .021);
@@ -1905,6 +1958,7 @@
       return;
     }
     trace(p, point, weapon.kind);
+    if (weapon.ultimate) tone(electric ? 220 : 860, electric ? 740 : 1720, .12, 'sine', .038);
     if (electric) {
       tone(680, 108, 0.18, 'sawtooth', 0.041);
       tone(128, 42, 0.25, 'sine', 0.12);
@@ -1929,8 +1983,18 @@
           );
         });
         if (second) {
-          trace(e, second, 'pierce', -Arena.timing.bulletTravel);
+          trace(e, second, 'pierce', -Arena.timing.bulletTravel, p);
           strike(second, e, Balance.directDamage(p, false), false, p, Arena.timing.bulletTravel * 1.7);
+        }
+        if (weapon.ultimate) {
+          const lastHit = second || e;
+          const bounce = nearest(lastHit, game.enemies, n => n.hp > 0 && n !== e &&
+            n !== second && distance(lastHit, n) <= 3);
+          if (bounce) {
+            const wait = Arena.timing.bulletTravel * (second ? 1.7 : 1);
+            trace(lastHit, bounce, 'pierce', -wait, p);
+            strike(bounce, lastHit, Balance.directDamage(p, false) * .5, false, p, wait + .03);
+          }
         }
       }
     }
@@ -1950,33 +2014,53 @@
     if (packet.delay > 0) return true;
     if (!packet.target) {
       const source = packet.source;
-      const target = nearest(source, game.enemies, (n) => {
+      const canJump = (n) => {
         if (n.hp <= 0 || packet.visited.has(n)) return false;
         const conductive = source.wet > 0 && n.wet > 0;
         return (
           (packet.hits < Balance.chain.dryHops || conductive) &&
           distance(source, n) <= (conductive ? packet.owner.jump : 2.1)
         );
-      });
+      };
+      const target = nearest(source, game.enemies, canJump);
       if (!target) return false;
       packet.target = target;
       packet.visited.add(target);
-      trace(source, target, 'jump', -packet.delay);
+      trace(source, target, 'jump', -packet.delay, packet.owner);
+      if (packet.owner.weapon.ultimate && packet.hits === 0) {
+        packet.fork = nearest(source, game.enemies, canJump);
+        if (packet.fork) {
+          packet.visited.add(packet.fork);
+          trace(source, packet.fork, 'jump', -packet.delay, packet.owner);
+        }
+      }
       packet.delay += Arena.timing.hopTravel;
       return true;
     }
     const target = packet.target;
+    const extra = packet.owner.weapon.ultimate ? 1 : 0;
+    if (packet.fork) {
+      const fork = packet.fork;
+      packet.fork = null;
+      if (fork.hp > 0) {
+        strike(fork, packet.source, (fork.wet > 0 ? Balance.chain.wetDamage : Balance.chain.dryDamage) + extra,
+          true, packet.owner);
+        packet.branched = true;
+        game.chains++;
+      }
+    }
     if (target.hp <= 0) return false;
     strike(
       target,
       packet.source,
-      target.wet > 0 ? Balance.chain.wetDamage : Balance.chain.dryDamage,
+      (target.wet > 0 ? Balance.chain.wetDamage : Balance.chain.dryDamage) + extra,
       true,
       packet.owner,
     );
     game.chains++;
     packet.hits++;
-    announce('DESCARGA EM CADEIA ×' + (packet.hits + 1), 0.75);
+    announce((extra ? 'TEMPESTADE ×' : 'DESCARGA EM CADEIA ×') +
+      (packet.hits + 1 + Number(!!packet.branched)), 0.75);
     tone(440 + packet.hits * 85, 310 + packet.hits * 32, 0.07, 'triangle', 0.036);
     packet.source = target;
     packet.target = null;
@@ -2178,7 +2262,7 @@
     if (game.sector) Hazards.step(game, dt, hurtPlayer, signalTrap);
     if (state !== 'play') return;
     for (const p of game.players) playerStep(p, dt);
-    Elements.step(game, dt, clock, strike);
+    Elements.step(game, dt, clock, strike, burst);
     updateDrops(dt);
     for (let i = game.enemies.length - 1; i >= 0; i--) {
       const e = game.enemies[i];

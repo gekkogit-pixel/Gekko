@@ -28,7 +28,10 @@ const Elements = (() => {
     const auto = kind === 'comet';
     game.projectiles.push({
       kind, owner: p, target, x: p.x, y: p.y, tx: point.x, ty: point.y,
-      age: 0, duration: auto ? .12 + distance(p, point) * .036 : .056 + distance(p, point) * .017,
+      ultimate: !auto && !!p.weapon.ultimate,
+      age: 0, duration: auto ? .12 + distance(p, point) * .036
+        : p.weapon.ultimate ? (kind === 'fire' ? .18 : .115) + distance(p, point) * .012
+          : .056 + distance(p, point) * .017,
     });
   }
   function support(game, p, dt, now, hit) {
@@ -39,7 +42,7 @@ const Elements = (() => {
         if (e.hp <= 0 || distance(gear, e) > (isBoss(e) ? .95 : e.heavy ? .78 : .65)) continue;
         if (p.contacts.get(e) > now) continue;
         p.contacts.set(e, now + .48);
-        hit(e, gear, orbit.damage[p.gears.length], false, p, 0, 'orbit');
+        hit(e, gear, orbit.damage[p.gears.length] * (p.gearBoost ? 1.25 : 1), false, p, 0, 'orbit');
       }
     }
     if (!p.comet || (p.cometTime -= dt) > 0) return;
@@ -53,7 +56,7 @@ const Elements = (() => {
       }
     }
     if (!target) return;
-    p.cometTime = comet.interval[p.comet];
+    p.cometTime = comet.interval[p.comet] * (p.cometBoost ? .8 : 1);
     launch(game, p, 'comet', target, target);
   }
   function apply(e, p, kind, now) {
@@ -64,31 +67,42 @@ const Elements = (() => {
       const burn = burns[p.index] ??= { owner: p, next: now + Balance.burnInterval };
       burn.ticks = 2;
     } else if (!isBoss(e)) {
-      e.chill = 1.2;
+      e.chill = Math.max(e.chill || 0, p.weapon.ultimate ? 1.6 : 1.2);
+      if (p.weapon.ultimate) e.deepChill = 1.6;
     }
   }
-  function impact(game, shot, now, hit) {
+  function impact(game, shot, now, hit, burst) {
     const { kind, owner: p, target } = shot;
-    if (!target || target.hp <= 0 || !game.enemies.includes(target)) return;
+    const landed = target?.hp > 0 && game.enemies.includes(target);
+    if (!landed && !shot.ultimate) return;
     if (kind === 'comet') {
       hit(target, shot, comet.damage[p.comet], false, p, 0, 'comet');
       return;
     }
-    if (!hit(target, shot, Balance.directDamage(p, false), false, p, 0, kind)) return;
-    apply(target, p, kind, now);
+    const effect = shot.ultimate ? 'max-' + kind : kind;
+    if (landed) {
+      if (!hit(target, shot, Balance.directDamage(p, false), false, p, 0, effect)) return;
+      apply(target, p, kind, now);
+    } else {
+      // A teammate can finish the target mid-flight. Detonate where it was last seen.
+      burst?.(shot.tx, shot.ty, effect);
+      if (!target) return;
+    }
+    const center = landed ? target : { x: shot.tx, y: shot.ty };
     if (p.weapon.level !== 2) return;
-    const radius = kind === 'fire' ? 1.78 : 2.1;
-    const nearby = game.enemies.filter(e => e !== target && e.hp > 0 && distance(e, target) <= radius);
-    nearby.sort((a, b) => distance(a, target) - distance(b, target));
+    const radius = shot.ultimate ? (kind === 'fire' ? 2.25 : 2.45) : kind === 'fire' ? 1.78 : 2.1;
+    const nearby = game.enemies.filter(e => e !== target && e.hp > 0 && distance(e, center) <= radius);
+    nearby.sort((a, b) => distance(a, center) - distance(b, center));
     const splash = Balance.splashDamage(p);
-    for (let i = 0; i < Math.min(3, nearby.length); i++) {
+    for (let i = 0; i < Math.min(shot.ultimate ? 4 : 3, nearby.length); i++) {
       const e = nearby[i];
-      if (hit(e, target, splash, false, p, 0, kind)) apply(e, p, kind, now);
+      if (hit(e, center, splash, false, p, 0, kind)) apply(e, p, kind, now);
     }
   }
-  function step(game, dt, now, hit) {
+  function step(game, dt, now, hit, burst) {
     for (const e of game.enemies) {
       if (e.chill > 0) e.chill = Math.max(0, e.chill - dt);
+      if (e.deepChill > 0) e.deepChill = Math.max(0, e.deepChill - dt);
       if (!e.burns) continue;
       for (const burn of e.burns) {
         if (!burn || burn.ticks <= 0 || e.hp <= 0 || now < burn.next) continue;
@@ -106,13 +120,15 @@ const Elements = (() => {
       }
       shot.age += dt;
       if (shot.age < shot.duration) continue;
-      impact(game, shot, now, hit);
+      impact(game, shot, now, hit, burst);
       game.projectiles.splice(i, 1);
     }
     for (const p of game.players) support(game, p, dt, now, hit);
   }
   function slow(e) {
-    return e.chill > 0 ? (e.heavy || e.kind === 'ram' || e.kind === 'rare' ? .75 : .55) : 1;
+    if (!(e.chill > 0)) return 1;
+    if (e.heavy || e.kind === 'ram' || e.kind === 'rare') return e.deepChill > 0 ? .65 : .75;
+    return e.deepChill > 0 ? .4 : .55;
   }
   return { reset, launch, step, slow };
 })();

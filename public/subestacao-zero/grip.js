@@ -3,6 +3,10 @@
 const Grip = (() => {
   const tools = new Image();
   const elements = new Image();
+  const finals = new Image();
+  function warmFinals() {
+    if (!finals.src) finals.src = 'formas-em-mira.webp';
+  }
   const elevation = 43 * Math.PI / 180;
   const sinElevation = Math.sin(elevation), cosElevation = Math.cos(elevation);
   // Source-image shoulder sockets for the firing arm and the supporting arm.
@@ -14,6 +18,10 @@ const Grip = (() => {
     back: [134, 132, 76, 132],
   };
   const models = {
+    'max-pistol': { row: 0, x: .19, y: .77, aspect: 199 / 256, tip: [.99, .43], support: [.50, .59], tint: 'gold' },
+    'max-chain': { row: 1, x: .16, y: .76, aspect: 192 / 256, tip: [.98, .43], support: [.48, .58], tint: 'violet' },
+    'max-fire': { row: 2, x: .20, y: .78, aspect: 229 / 256, tip: [.97, .48], support: [.51, .62], tint: 'hot' },
+    'max-ice': { row: 3, x: .19, y: .78, aspect: 221 / 256, tip: [.99, .51], support: [.50, .64], tint: 'ice' },
     pistol: { row: 0, x: .23, y: .67, aspect: 216 / 256, tip: [.987, .235], support: [.34, .69] },
     shock: { row: 1, x: .16, y: .69, aspect: 163 / 256, tip: [.99, .33], support: [.48, .53] },
     chain: { row: 2, x: .16, y: .69, aspect: 152 / 256, tip: [.99, .31], support: [.47, .52] },
@@ -131,12 +139,14 @@ const Grip = (() => {
 
   function draw(c, e, p, pose, paintTool) {
     const { angle, view, bodyFacing, bob, lean, recoil, height, reduced, armed } = pose;
-    const model = models[e.weapon.kind];
+    const ultimate = e.weapon.ultimate;
+    const art = e.weapon.art || e.weapon.kind;
+    const model = models[art];
     if (!model) return;
-    const pistol = e.weapon.kind === 'pistol';
+    const pistol = !ultimate && e.weapon.kind === 'pistol';
     const level = e.weapon.level || 1;
-    const atlas = model.tint ? elements : tools;
-    const width = pistol ? 17.6 + (level - 1) * 1.3 : model.tint ? 19 + level : model.row === 1 ? 19 : 21;
+    const atlas = ultimate ? finals : model.tint ? elements : tools;
+    const width = ultimate ? 25 : pistol ? 17.6 + (level - 1) * 1.3 : model.tint ? 19 + level : model.row === 1 ? 19 : 21;
     const dx = Math.cos(angle), dy = Math.sin(angle);
     const mirror = dx < -0.0001 ? -1 : dx > .0001 ? 1 : bodyFacing;
     const yaw = Math.atan2(dy / sinElevation, Math.abs(dx));
@@ -201,7 +211,7 @@ const Grip = (() => {
         -29 * scale, -61 * scale, 104 * scale, 104 * scale);
     } else {
       c.rotate(Math.atan2(dy, Math.abs(dx)));
-      paintTool(c, e.weapon.kind, level, -model.x * width, -model.y * model.aspect * width,
+      paintTool(c, art, level, -model.x * width, -model.y * model.aspect * width,
         width, width * model.aspect, e.outfit?.weapon);
     }
     c.restore();
@@ -220,9 +230,9 @@ const Grip = (() => {
     }
     const tip = point(...model.tip, 0, slide);
     if (model.tint) {
-      const core = point(.62, .34);
+      const core = ultimate ? point(.68, model.tip[1]) : point(.62, .34);
       StageArt.light(c, model.tint, core.x, core.y, 8 + level, 8 + level, .28 + (e.recoil || 0) * 2);
-      if (level === 2) StageArt.star(c, core.x, core.y, 2.3, '#ffffd8');
+      if (ultimate || level === 2) StageArt.star(c, core.x, core.y, ultimate ? 3 : 2.3, '#ffffd8');
     } else if (!pistol) {
       const coil = point(.65, .33);
       const power = Math.min(1, (e.recoil || 0) / .22);
@@ -245,7 +255,7 @@ const Grip = (() => {
       }
       c.fill();
     }
-    if (!pistol && e.recoil > 0) {
+    if (!pistol && !ultimate && e.recoil > 0) {
       c.save();
       c.strokeStyle = model.tint === 'hot' ? '#ffeb94' : model.row === 2 ? '#f6ddff' : '#d3fff3';
       c.lineWidth = 1;
@@ -272,5 +282,5 @@ const Grip = (() => {
   tools.onload = () => window.dispatchEvent(new Event('uniformart'));
   tools.src = 'armas-em-mira.webp';
   elements.src = 'elementos-em-mira.webp';
-  return { draw, get ready() { return tools.naturalWidth > 0; } };
+  return { draw, warmFinals, get ready() { return tools.naturalWidth > 0; } };
 })();
