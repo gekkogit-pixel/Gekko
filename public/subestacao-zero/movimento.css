@@ -1,0 +1,164 @@
+#motion-layer{position:fixed;inset:0;z-index:100;pointer-events:none;overflow:hidden;contain:strict}
+.motion-fx{position:absolute;pointer-events:none;display:grid;place-items:center}
+.motion-label{width:140px;height:28px;margin:-14px 0 0 -70px;color:#a0ffcf;font:900 22px/1 'Segoe UI',sans-serif;letter-spacing:-.5px;paint-order:stroke fill;-webkit-text-stroke:4px #0b2523;text-shadow:0 3px 4px #061915}
+.motion-label.money,.motion-label.return{color:#ffdf86;font-size:18px}
+.motion-label.small{font-size:15px}
+.motion-star{background:#fff4ac;clip-path:polygon(50% 0,62% 36%,100% 50%,62% 64%,50% 100%,38% 64%,0 50%,38% 36%);width:12px;height:12px;margin:-6px}
+.motion-coin{width:25px;height:25px;margin:-12.5px;overflow:hidden}
+.motion-coin.pocket{width:17px;height:17px;margin:-8.5px}
+.motion-coin>i{width:3200%;height:100%;position:absolute;left:0;background:url('moeda-da-subestacao.webp') left center/100% 100% no-repeat;animation:flip-gold .37s steps(32,end) infinite}
+@keyframes flip-gold{to{transform:translateX(-100%)}}
+.motion-prize{width:44px;height:44px;margin:-22px}
+.motion-prize>*{width:100%!important;height:100%!important;object-fit:contain;position:static!important;transform:none!important}
+.motion-prize .emblem{display:block}
+.motion-tab{width:40px;height:3px;background:#abeaca;margin:14px 0 0 -20px;border-radius:2px}
+.motion-prize img{filter:drop-shadow(0 2px 4px #061c19aa)}
+#overlay .forged-item{position:relative;display:inline-flex;align-items:center;gap:9px;color:#ffdb8e;font-weight:700}
+#overlay .forged-item .emblem{position:static;transform:none;display:inline-block;flex:none}
+#overlay .run-earnings{display:flex;gap:6px;align-items:center;font-weight:700;color:#ffdc83}
+#overlay .run-earnings b{font-variant-numeric:tabular-nums}
+#overlay .run-earnings .bench-coin{display:inline-block}
+@media(prefers-reduced-motion:no-preference){
+  .base-links button,.mode button,.book-filters button,.difficulty-picker button,.gear-players button,
+  #modalBtns button,.fitting-controls button,.bench button,#start {
+    transition:scale .14s cubic-bezier(.2,.75,.32,1),background-color .15s,color .15s,border-color .15s;
+  }
+  .base-links button:active:enabled,.mode button:active:enabled,#modalBtns button:active:enabled,
+  #start:active,.bench button:active:enabled,.book-filters button:active,.gear-players button:active,
+  .difficulty-picker button:active,.fitting-controls button:active{scale:.975}
+  #xpRail i{transition:transform .16s ease-out}
+  @media(hover:hover){
+    .base-links button:hover:enabled,.mode button:hover:enabled,#start:hover:enabled{scale:1.025}
+    #modalBtns button:hover:enabled{border-color:#a6cfc2}
+    .bench button:hover:enabled{color:#fff}
+    .bench .bench-price:enabled:hover{background:#c0ffdf;color:#15362d}
+  }
+}
+body[data-state="garage"] #overlay{padding:6px;overflow:hidden;grid-template-rows:minmax(0,1fr)}
+body[data-state="garage"] #overlay section{
+  max-width:720px; min-height:0; border:0; border-radius:18px;background:#132a29;padding:0;scrollbar-width:thin;
+  scrollbar-color:#57726c #132a29;overscroll-behavior:contain;font-family:'Segoe UI',system-ui,sans-serif
+}
+body[data-state="garage"] #modalTag,body[data-state="garage"] #modalBtns{display:none}
+body[data-state="garage"] #modalTitle,.bench-status{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap;margin:0}
+.bench{color:#f7f5e8;line-height:1.25;--line:#b9e8d91a;--accent:#9aefc2;font-variant-numeric:tabular-nums}
+.bench.refunding{--accent:#ffdb8d}
+.bench-top,.bench-foot,.bench button,.bench-gold,.bench-gain,.bench-progress,.bench-bar{display:flex;align-items:center}
+.bench-top,.bench-foot{position:sticky;justify-content:space-between;z-index:2}
+.bench-top{top:0;padding:0 34px 0 20px;min-height:103px;gap:12px;background:#1c3936;overflow:hidden}
+.bench-mascot{width:102px;height:102px;position:relative;top:8px;align-self:end;background:url('turno-extra.webp') 100% 0/400% 400% no-repeat;transform:scaleX(-1);flex:none}
+.bench-top>div:first-of-type{margin-right:auto}
+.bench-top strong{display:block;font-size:37px;font-weight:800;letter-spacing:-1.3px;line-height:1.1}
+.bench-info{display:block;color:#b8d3ca;font-size:15px;font-weight:500;margin-top:5px}
+.refunding .bench-info,.refunding .bench-switch{color:var(--accent)}
+.bench-gold{gap:8px;color:#ffdd83;font-size:28px;letter-spacing:-.6px}
+.bench-coin{width:22px;height:22px;background:url('moeda-da-subestacao.webp') left center/auto 100% no-repeat;flex:none}
+.bench-gold .bench-coin{width:35px;height:35px}
+.bench-list{padding:0 34px}
+.bench-row{display:grid;align-items:center;grid-template-columns:57px minmax(130px,1fr) minmax(124px,.82fr) 108px;gap:17px;min-height:82px;scroll-margin-block:110px 62px}
+.bench-row+.bench-row{border-top:1px solid var(--line)}
+.bench-icon{display:block;width:57px;aspect-ratio:1;background:url('emblemas.webp') no-repeat;background-size:500% 200%}
+.bench-row strong{font-size:18px;font-weight:680;letter-spacing:-.25px}
+.bench-progress{gap:10px;color:#b3ccc6;margin-top:6px;line-height:1.2}
+.bench-progress small{font:600 13px/1 'Segoe UI',sans-serif}
+.bench-bar{gap:3px;width:100px}
+.bench-bar i{height:6px;border-radius:2px;flex:1;background:#3a5351}
+.bench-bar b{display:block;width:100%;height:100%;border-radius:inherit;transform-origin:left;background:transparent}
+.bench-bar .filled b{background:#7dd9b0}
+.bench-bar i{position:relative}
+.bench-bar .emptying{position:absolute;inset:0;background:#ffdb8d}
+.bench-gain{font-size:17px;font-weight:500;gap:9px;color:#b9cac4;white-space:nowrap}
+.bench-gain b{font-weight:700;color:#f7f5e8}
+.bench svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.bench-gain svg{color:#80a096;width:17px}
+.bench button{min-height:44px;justify-content:center;gap:7px;padding:0;background:none;border-radius:10px;font-weight:650}
+.bench .bench-price{font-size:17px;font-weight:700;color:#113c2d;background:var(--accent);box-shadow:inset 0 -3px 0 #08271e36}
+.bench .bench-price:disabled{color:#b2c5bf;background:#243c3b;box-shadow:none;opacity:1}
+.bench .bench-price:disabled i{opacity:.72}
+.bench .bench-price.limit{background:transparent;font-size:15px;color:var(--accent);gap:3px}
+.bench.refunding .bench-price.limit{color:#99b6ac}
+.bench-foot{bottom:0;background:#132a29;border-top:1px solid var(--line);padding:6px 34px;color:#bad1c8;font-size:15px}
+.bench-back svg{transform:rotate(180deg)}
+.bench-foot button:disabled{opacity:.55}
+.bench-foot .bench-switch{min-width:126px}
+@media(max-width:760px),(max-height:740px){
+ .bench-top{min-height:84px;padding:0 18px 0 9px;gap:9px}
+ .bench-mascot{width:78px;height:78px;top:5px}
+ .bench-top strong{font-size:30px}
+ .bench-info{font-size:13px;margin-top:4px}
+ .bench-gold{font-size:23px;gap:4px}
+ .bench-gold .bench-coin{width:28px;height:28px}
+ .bench-list{padding:0 18px}
+ .bench-row{grid-template-columns:46px minmax(122px,1fr) minmax(116px,.82fr) 90px;gap:12px;min-height:67px}
+ .bench-icon{width:46px}
+ .bench-row strong{font-size:16px}
+ .bench-bar{width:80px}
+ .bench-bar i{height:5px}
+ .bench-gain,.bench .bench-price{font-size:15px}
+ .bench-foot{padding:4px 17px;font-size:14px}
+}
+@media(max-width:640px){
+ .bench-row{grid-template-columns:46px minmax(0,1fr) 82px;gap:0 10px;min-height:clamp(70px,10svh,87px);padding:9px 0}
+ .bench-icon{grid-row:1/3}
+ .bench-row .bench-price{grid-area:1/3/3/4;gap:4px}
+ .bench-row .bench-gain{grid-area:2/2/3/3;font-size:14px;gap:6px;margin-top:4px}
+ .bench-progress{font-size:11px;gap:7px;margin-top:4px}
+ .bench-progress small{font-size:11px}
+ .bench-top strong{font-size:27px}
+ .bench-info{font-size:12px}
+ .bench-mascot{width:69px;height:69px}
+ .bench .bench-price.limit{font-size:13px}
+ .bench-top{min-height:78px;gap:6px}
+ .bench-foot{padding:2px 15px;font-size:13px}
+ .bench-foot button{gap:4px}
+ .bench-foot .bench-switch{min-width:104px}
+}
+@media(max-width:400px){
+ .bench-list{padding:0 11px}
+ .bench-top{padding:0 11px 0 4px;min-height:70px}
+ .bench-top strong{font-size:25px}
+ .bench-info{font-size:11.5px}
+ .bench-mascot{width:57px;height:57px;top:3px}
+ .bench-row{grid-template-columns:40px minmax(0,1fr) 75px;gap:0 6px}
+ .bench-icon{width:40px}
+ .bench .bench-price{font-size:14px}
+ .bench-bar{width:68px}
+ .bench-row .bench-gain{font-size:13px}
+ .bench-foot{padding:2px 9px}
+ .bench-coin{width:19px;height:19px}
+ .bench-gold{font-size:20px;gap:2px}
+}
+@media(max-height:500px) and (min-width:641px){
+ .bench-top{min-height:56px}
+ .bench-top strong{font-size:23px}
+ .bench-mascot{width:53px;height:53px}
+ .bench-info{margin-top:2px}
+ .bench-row{min-height:48px;scroll-margin-block:58px 48px}
+ .bench-row strong,.bench-gain,.bench .bench-price{font-size:14px}
+ .bench-icon{width:39px}
+ .bench-progress{margin-top:2px}
+ .bench .bench-price{min-height:39px}
+ .bench-foot{padding:0 19px}
+}
+@media(prefers-reduced-motion:reduce){
+ #motion-layer{display:none}
+ .bench button:active{transform:none}
+}
+.bench:focus{outline:none}
+#notice{transform:none;translate:-50% 0}
+.bench button:focus-visible{outline:2px solid #ffe399;outline-offset:1px}
+#modalBtns .gear-card .emblem{transform:none;translate:0 -50%}
+@media (pointer:coarse),(orientation:landscape) and (max-height:550px){
+  #xpRail b{transform:none;translate:-50% 0}
+}
+@media(min-height:741px) and (max-height:880px) and (min-width:761px){
+  .bench-row{min-height:clamp(66px,9.1svh,80px)}
+}
+@media(max-height:765px){
+  body[data-state="garage"] #overlay{position:fixed;inset:0;z-index:24;padding:8px max(env(safe-area-inset-right),10px) 8px max(env(safe-area-inset-left),10px)}
+}
+@media(max-height:375px) and (min-width:641px){
+ .bench-row{min-height:44px}
+ .bench-top{min-height:50px}
+ .bench-mascot{width:48px;height:48px}
+}

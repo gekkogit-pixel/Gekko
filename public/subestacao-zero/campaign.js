@@ -324,16 +324,16 @@ const Campaign = (() => {
         mode === 'facil' ? 'equipe' : 'trilhas',
       );
     },
-    buy(key) {
-      return update((p) => {
-        if (!Object.hasOwn(upgrades, key)) return false;
-        const level = p.levels[key],
-          price = cost(key, level);
-        if (level >= upgrades[key].cap || p.gold < price) return false;
-        p.levels[key]++;
-        p.gold -= price;
-        return true;
+    async changeLevel(key, delta, expected) {
+      let receipt;
+      await update((p) => {
+        receipt = Balance.changeLevel(p, key, delta, expected);
+        return !!receipt;
       });
+      return receipt;
+    },
+    buy(key) {
+      return this.changeLevel(key, 1, this.profile.levels[key]);
     },
   };
 })();

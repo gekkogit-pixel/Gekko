@@ -78,6 +78,7 @@
     el('stick').firstElementChild.style.transform = '';
   }
   function setState(next) {
+    GameMotion.enter(next, state);
     state = next;
     machineVolume();
     document.body.dataset.state = next;
@@ -245,6 +246,7 @@
     }
     el('modalBtns').querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
     el('overlay').querySelector('section').scrollTop = 0;
+    GameMotion.dialog(state);
   }
   const params = new URLSearchParams(window.location.search);
   const modes = Balance.difficulties;
@@ -438,7 +440,7 @@
       button.append(name, score);
       button.onclick = () => {
         if (difficulty !== key) {
-          changeDifficulty(key);
+          GameMotion.tab('.difficulty-picker',()=>changeDifficulty(key));
         }
       };
       selector.append(button);
@@ -522,57 +524,14 @@
       button.prepend(guardianIcon(index, major));
     }
   }
-  let purchasing = false;
-  function garage() {
+  let refreshWorkshop;
+  function garage(demo = false) {
     game = null;
     setState('garage');
-    const profile = Campaign.profile;
-    dialog(
-      'Oficina da equipe · ' + profile.gold + ' ouro',
-      'Melhorias permanentes',
-      [
-        duo
-          ? 'As compras desta jornada melhoram P1 e P2 a partir da próxima tentativa.'
-          : 'As compras desta jornada melhoram seu personagem a partir da próxima tentativa.',
-        Campaign.persistent
-          ? 'Progresso salvo neste navegador.'
-          : 'Armazenamento indisponível. O progresso vale nesta sessão.',
-      ],
-      [
-        ...Object.entries(Campaign.upgrades).map(([key, u]) => {
-          const n = profile.levels[key],
-            price = Campaign.cost(key, n);
-          return [
-            u.name + ' · ' + n + '/' + u.cap,
-            n < u.cap && profile.gold >= price
-              ? async () => {
-                  if (purchasing || state !== 'garage') return;
-                  purchasing = true;
-                  try {
-                    await Campaign.buy(key);
-                  } finally {
-                    purchasing = false;
-                  }
-                  if (state === 'garage') garage();
-                }
-              : null,
-            n === u.cap
-              ? '+' + Balance.format(u.values[n]) + u.unit + ' · Máximo'
-              : '+' +
-                Balance.format(u.values[n]) +
-                ' → +' +
-                Balance.format(u.values[n + 1]) +
-                u.unit +
-                ' · ' +
-                price +
-                ' ouro',
-            key,
-          ];
-        }),
-        ['Mapa de fases', mapRoom],
-        ['Voltar', home],
-      ],
-    );
+    dialog(journeyLabel(),'Oficina',[],[]);
+    refreshWorkshop=Workshop.open(el('modalText'), {
+      demo: demo === true, duo, home, map:mapRoom, audio:initAudio, sound:tone
+    });
   }
   function servicePistol(player = 0) {
     const item = Equipment.byId.get(Equipment.loadout(Campaign.gear, player).weapon);
@@ -604,7 +563,7 @@
         if (index === gearPlayer) return;
         gearPlayer = index;
         fittingId = null;
-        redraw();
+        GameMotion.tab('.gear-players',redraw);
         el('modalText').querySelector('[data-player="' + index + '"]').focus({ preventScroll: true });
       };
       group.append(button);
@@ -635,6 +594,7 @@
       select.onchange = () => {
         fittingId = select.value;
         paintFitting();
+        GameMotion.pulse(portrait,.96);
       };
     }
     const turn = document.createElement('button');
@@ -660,6 +620,7 @@
     turn.onclick = () => {
       fittingBack = !fittingBack;
       paint();
+      GameMotion.pulse(portrait,.92);
     };
     paintFitting = paint;
     paint();
@@ -715,13 +676,21 @@
       submit.disabled = true;
       try {
         const ok = await Campaign.fuse({ ...plan, costs: { ...plan.costs } });
-        if (state === 'forge' && forgeBase === id)
+        if (state === 'forge' && forgeBase === id) {
           forge(
             null,
             ok
               ? 'Fusão concluída · ' + Equipment.label(result)
               : 'Os materiais disponíveis mudaram. Confira a receita novamente.',
           );
+          if (ok) {
+            const output=el('modalText').querySelector('p'), icon=emblem(result.slot);
+            output.className='forged-item';
+            output.prepend(icon);
+            GameMotion.forge(icon);
+            tone(440,1040,.19,'sine',.04);
+          }
+        }
       } finally {
         forging = false;
       }
@@ -772,6 +741,7 @@
         if (input.valueAsNumber > 0) plan.costs[item.id] = input.valueAsNumber;
         else delete plan.costs[item.id];
         tally();
+        if (!submit.disabled) GameMotion.pulse(submit,1.04);
       };
       label.append(input);
       fields.append(label);
@@ -779,6 +749,16 @@
     fields.append(counts);
     el('modalText').append(fields);
     tally();
+  }
+  async function changeOutfit(slot, id, transfer=false) {
+    const player=gearPlayer;
+    const selector=id ? '[data-item="'+id+'"] .emblem' : '.equipped .emblem';
+    const from=GameMotion.point(el('modalBtns').querySelector(selector));
+    fittingId=id || '';
+    await Campaign.equip(slot,id,player,transfer);
+    if (state!=='inventory'||gearSlot!==slot||gearPlayer!==player) return;
+    if ((Equipment.loadout(Campaign.gear,player)[slot]||null)!==id) return;
+    GameMotion.garment(emblem(slot),from,player,duo,!!id);
   }
   function inventory(slot = null, focus = null) {
     game = null;
@@ -801,12 +781,7 @@
         const transfer = other?.[slot] === item.id && n === 1;
         rows.push([
           item.name,
-          n && !active
-            ? () => {
-                fittingId = item.id;
-                return Campaign.equip(slot, item.id, gearPlayer, transfer);
-              }
-            : null,
+          n && !active ? () => changeOutfit(slot,item.id,transfer) : null,
           (active
             ? 'Equipado'
             : transfer
@@ -826,10 +801,7 @@
       if (worn[slot])
         rows.push([
           'Desequipar',
-          () => {
-            fittingId = '';
-            return Campaign.equip(slot, null, gearPlayer);
-          },
+          () => changeOutfit(slot,null),
         ]);
       rows.push(['Voltar aos equipamentos', () => inventory(null, slot)]);
     } else {
@@ -870,6 +842,7 @@
     entries.forEach((entry, i) => {
       const button = buttons[i];
       button.classList.add('gear-card');
+      if (entry.id) button.dataset.item=entry.id;
       const item = Equipment.byId.get(entry.id);
       button.prepend(emblem(entry.slot));
       if (item) {
@@ -964,7 +937,7 @@
       tab.type = 'button';
       tab.textContent = label;
       tab.setAttribute('aria-pressed', String(id === group));
-      tab.onclick = () => bookRoom(id, 'filter');
+      tab.onclick = () => GameMotion.tab('.book-filters',()=>bookRoom(id, 'filter'));
       filters.append(tab);
     }
     el('modalText').append(filters);
@@ -1003,7 +976,7 @@
   });
   window.addEventListener('campaignprofile', () => {
     el('wallet').textContent = Campaign.profile.gold;
-    if (state === 'garage' && !purchasing) garage();
+    if (state === 'garage') refreshWorkshop?.();
     if (state === 'map' && progressStamp() !== mapProgress) mapRoom();
   });
   window.addEventListener('campaignpaths', () => {
@@ -1030,7 +1003,10 @@
         return [name, open ? async () => {
           if (training) practiceRoles[index]=id;
           else await Campaign.configure(s => { s.roles[index]=id; });
-          if (state==='crew') crewRoom(index);
+          if (state==='crew') {
+            crewRoom(index);
+            GameMotion.select(el('modalBtns').querySelector('[aria-pressed=true] .atlas'));
+          }
         } : null, open ? trait : challenge];
       }),['Voltar à base',home]]);
     const buttons = el('modalBtns').children;
@@ -1047,7 +1023,7 @@
         const b=document.createElement('button');
         b.textContent='P'+(i+1)+' · '+Expedition.roles[(training?practiceRoles:roles)[i]][0];
         b.setAttribute('aria-pressed',String(index===i));
-        b.onclick=()=>crewRoom(i);
+        b.onclick=()=>GameMotion.tab('.book-filters',()=>crewRoom(i));
         tabs.append(b);
       });
       el('modalText').append(tabs);
@@ -1137,14 +1113,14 @@
     else if (params.get('base') === 'operadores') crewRoom();
     else if (params.get('base') === 'sinergias') comboRoom();
     else if (params.get('base') === 'bestiario') bookRoom();
-    else if (params.get('base') === 'oficina') garage();
+    else if (params.get('base') === 'oficina') garage(params.get('previa')==='1');
     else if (params.get('base') === 'equipamentos') {
       const slot = params.get('espaco');
       inventory(Object.hasOwn(Equipment.slots, slot) ? slot : null);
     } else if (params.get('base') === 'forja') forge();
   }
-  el('solo').onclick = () => selectJourney('solo');
-  el('duo').onclick = () => selectJourney('dupla');
+  el('solo').onclick = () => GameMotion.tab('.mode',()=>selectJourney('solo'));
+  el('duo').onclick = () => GameMotion.tab('.mode',()=>selectJourney('dupla'));
   selectJourney(initialJourney(), true);
   window.addEventListener('focus', () => {
     if (
@@ -1344,7 +1320,10 @@
       1.8,
     );
     if (game.event) announce(Expedition.events[game.event].join(' · '),2.8);
-    if (found.length) announce('✦ '+found.map(i=>Expedition.combos[i][0]).join(' + '),2.4);
+    if (found.length) {
+      announce('✦ '+found.map(i=>Expedition.combos[i][0]).join(' + '),2.4);
+      GameMotion.select(el('notice'));
+    }
     tone(290, 560, 0.14);
   }
   function home() {
@@ -1454,8 +1433,9 @@
   function merchant() {
     const run=game;
     let busy=false;
-    async function buy(price, apply) {
+    async function buy(price, apply, index) {
       if (busy || state!=='upgrade' || run!==game || run.gold<price) return;
+      const target=GameMotion.point(el('modalBtns').children[index].querySelector('.upgrade-art'));
       busy=true;
       for (const b of el('modalBtns').children) b.disabled=true;
       const paid=run.training || await Campaign.spend(price);
@@ -1470,6 +1450,8 @@
       run.spent+=price;
       apply();
       nextWave();
+      GameMotion.coins(el('goldHud'),target,3);
+      GameMotion.label(target,'−'+price,'money');
     }
     const price=game.wave===2 ? 3 : 8;
     const canHeal=game.players.some(p=>p.hp && p.hp<p.maxHp);
@@ -1477,10 +1459,10 @@
       ['Uma compra para a equipe. A oferta vale só nesta fase.'],[
         ['Kit de campo',canHeal && game.gold>=price ? ()=>buy(price,()=>{
           for(const p of game.players) if(p.hp) setIntegrity(p,p.hp+2);
-        }) : null,price+' ouro · Cura 2 de vida de cada jogador ativo.','vampiro'],
+        },0) : null,price+' ouro · Cura 2 de vida de cada jogador ativo.','vampiro'],
         ['Bobina reserva',game.gold>=price+2 ? ()=>buy(price+2,()=>{
           for(const p of game.players) p.firstShield+=2;
-        }):null,(price+2)+' ouro · Absorve até 2 do próximo golpe de cada jogador.','escudo'],
+        },1):null,(price+2)+' ouro · Absorve até 2 do próximo golpe de cada jogador.','escudo'],
         ['Seguir viagem',nextWave,'Guarde o ouro.'],
       ]);
   }
@@ -1489,8 +1471,9 @@
     const picks=[ids.splice(Math.floor(Math.random()*ids.length),1)[0],ids[Math.floor(Math.random()*ids.length)]];
     const choose=id=>{
       if (state!=='upgrade' || game.players[choiceIndex]!==p) return;
-      if (id>=0) Expedition.equip(p,id);
-      nextChoice();
+      if (id<0) return nextChoice();
+      Expedition.equip(p,id);
+      GameMotion.card(el('modalBtns').querySelector('[data-relic="'+id+'"]'),'+1 relíquia',nextChoice);
     };
     dialog('Achado da onda 04'+(duo?' · P'+(p.index+1):''),'Escolha uma relíquia',
       ['O efeito dura até o fim da tentativa.'],[
@@ -1536,7 +1519,7 @@
           if (!valid()) return;
           p.slots.push(id);
           tone(560, 910, .16, 'sine');
-          nextChoice();
+          GameMotion.card(el('modalBtns').querySelector('[data-art="'+id+'"]'),'+1 passiva',nextChoice);
         }, data.notes[0], id];
       }),
     );
@@ -1586,16 +1569,20 @@
       branch ? 'Escolha o elemento' : support ? 'Qual apoio vem primeiro?'
         : readyToEvolve ? 'Evolução máxima' : 'Escolha uma melhoria',
       lines,
-      options.map((u) => [
+      options.map((u,optionIndex) => [
         u.title,
         () => {
           if (state !== 'upgrade' || game.players[choiceIndex] !== p || game.wave !== wave) return;
           if (u.choices) return upgrade(u.choices);
-          u.apply(p);
-          if (wave===4) return relicChoice(p);
-          if (wave === 3 || wave === 5 || (wave===7 && p.relic===2))
-            return passiveChoice(p, wave, Passives.draw(p));
-          nextChoice();
+          const button=el('modalBtns').children[optionIndex];
+          const feedback=u.ultimate?'Máximo':support?'+1 apoio':branch?'Equipado':'+1';
+          GameMotion.card(button,feedback,()=>{
+            u.apply(p);
+            if (wave===4) return relicChoice(p);
+            if (wave === 3 || wave === 5 || (wave===7 && p.relic===2))
+              return passiveChoice(p, wave, Passives.draw(p));
+            nextChoice();
+          });
         },
         u.desc,
         u.art ?? p.weapon.kind,
@@ -1762,6 +1749,15 @@
       ],
     );
     addReport();
+    const earnings=el('modalText').lastElementChild;
+    const total=document.createElement('b');
+    earnings.className='run-earnings';
+    earnings.textContent=game.training?'Ouro de treino':'Ouro guardado';
+    const coin=document.createElement('i');
+    coin.className='bench-coin';
+    earnings.append(coin,total);
+    GameMotion.count(total,0,game.gold,.08);
+    if (game.gold) GameMotion.pulse(coin,1.24,.23);
   }
 
   const entrances = [
@@ -2137,7 +2133,9 @@
       game.drops.splice(i, 1);
       if (drop.kind === 'gold') {
         player.stats.coins++;
-        awardGold(drop.value+Number(player.role===5 && player.stats.coins%5===0));
+        const value=drop.value+Number(player.role===5 && player.stats.coins%5===0);
+        awardGold(value);
+        GameMotion.pickup(drop,value);
         if (game.active.includes(5)) player.fever=3;
         tone(880, 1180, 0.075, 'sine', 0.025);
       } else if (heart) {
@@ -2149,6 +2147,7 @@
         }
         setIntegrity(player, player.hp + recovered);
         hud();
+        GameMotion.pulse(el('health'),1.14);
         tone(520, 790, 0.16);
         if (noticeTime <= 0)
           announce(
@@ -2159,6 +2158,7 @@
           );
       } else {
         const item = collectGear(drop);
+        GameMotion.label(Arena.screenPoint(player),'+1','gain',0,0,-28);
         tone(720, 1020, 0.11, 'triangle');
         announce(Equipment.label(item), 1.8);
       }
@@ -2647,7 +2647,12 @@
           game.bursts.push({ kind: 'finale', x: e.x, y: e.y, age: fall.age, duration: .5, seed: fall.seed });
         }
         game.kills++;
+        const level=game.level;
         Expedition.death(game,e);
+        if (level!==game.level) {
+          GameMotion.pulse(el('xpRail').lastElementChild,1.16);
+          GameMotion.label(el('xpRail').lastElementChild,'+1 nível','small');
+        }
         if (!game.training) {
           const id = Bestiary.idFor(e, game);
           if (id) {

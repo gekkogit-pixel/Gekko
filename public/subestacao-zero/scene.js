@@ -1787,6 +1787,12 @@ const Arena = (() => {
     cols,
     rows,
     project,
+    screenPoint(point) {
+      const bounds = canvas.getBoundingClientRect();
+      const p = project(point.x, point.y);
+      return { x: bounds.left + (left + p.x * scale) * bounds.width / canvas.width,
+        y: bounds.top + (top + p.y * scale) * bounds.height / canvas.height };
+    },
     pointerPosition,
     setSector(index) {
       if (index !== previewSector) fallSheets.clear();

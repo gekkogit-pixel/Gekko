@@ -63,6 +63,18 @@ const Balance = (() => {
     damage: track('Dano', '% de dano da arma', [0, 4, 8, 11, 13, 15], [26, 62, 115, 185, 275]),
     defense: track('Defesa', '% de redução de dano', [0, 4, 7, 10, 12], [28, 74, 136, 212]),
   };
+  function changeLevel(profile, key, delta, expected) {
+    if (!Object.hasOwn(upgrades, key) || (delta !== 1 && delta !== -1)) return null;
+    const level = profile.levels[key];
+    if (!Number.isInteger(level) || level !== expected) return null;
+    const price = upgrades[key].prices[delta === 1 ? level : level - 1];
+    const gold = profile.gold - price * delta;
+    if (!Number.isSafeInteger(gold) || gold < 0) return null;
+    const before = profile.gold;
+    profile.gold = gold;
+    profile.levels[key] += delta;
+    return { key, delta, price, before, gold, level: level + delta };
+  }
   function bonus(key, levels) {
     return upgrades[key].values[levels[key] ?? 0];
   }
@@ -447,6 +459,7 @@ const Balance = (() => {
     combatRules,
     guardianHealth,
     upgrades,
+    changeLevel,
     stats,
     power,
     emitterIntervals,
