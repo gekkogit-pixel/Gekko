@@ -11,7 +11,7 @@ const Transformer = (() => {
     c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
     c.fill();
   }
-  function draw(c, view, e, direction, facing, reduced) {
+  function draw(c, view, e, direction, facing, reduced, shadowOnly) {
     if (atlas.naturalWidth < cell * 4) return false;
     const pos = view.project(e.x, e.y);
     const a = e.hp > 0 ? e.attack : null;
@@ -24,9 +24,16 @@ const Transformer = (() => {
     const stride = reduced ? 0 : Math.sin(e.gait) * (e.walkBlend || 0);
     const scale = (view.relief < 1 ? 58 : 65) / 204;
     const mirror = direction === 'front' || direction === 'back' ? 1 : -facing;
+    if (shadowOnly) {
+      Ground.project(c, pos.x, pos.y, cell * scale, atlas, x, reveal > .5 ? cell : 0,
+        cell, cell, mirror, 0, 1.17);
+      Ground.contact(c, pos.x, pos.y, 30, 8, .57);
+      for (let i = -1; i <= 1; i += 2)
+        Ground.contact(c, pos.x + i * mirror * 10, pos.y - 1, 11, 4, .64 - Math.max(0, i * stride) * .39);
+      return true;
+    }
     c.save();
     c.translate(pos.x, pos.y);
-    if (e.hp > 0) oval(c, 1, 0.9, 24, 5.2, '#172b3459');
     c.scale(scale * mirror, scale);
     const feet = 169,
       split = column === 2 ? 145 : 110;

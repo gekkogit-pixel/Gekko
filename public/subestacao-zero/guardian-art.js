@@ -60,7 +60,7 @@ const GuardianArt = (() => {
     }
     c.restore();
   }
-  function body(c, view, e, dir, facing, reduced) {
+  function body(c, view, e, dir, facing, reduced, shadowOnly) {
     const rear = dir === 'rearDiagonal' || dir === 'back',
       image = sprite(e.major, rear);
     if (!image.naturalWidth) return false;
@@ -84,16 +84,17 @@ const GuardianArt = (() => {
       !reduced && a?.phase === 'windup' && a.type === 'burrow' ? Math.sin(Math.PI * u) : 0;
     const hover = !reduced && airborne ? 3 + Math.sin(e.age * 3) * 1.3 : 0;
     const arrival = reduced ? 1 : Math.min(1, e.age / 0.36);
+    if (shadowOnly) {
+      const lift = hover + 13 * leap + Math.abs(stride) * 1.25;
+      const opacity = (.58 + .42 * arrival) * (1 - dig * .65);
+      Ground.project(c, p.x, p.y, size, image, sx, sy, cell, cell, facing, lift, opacity);
+      Ground.contact(c, p.x, p.y - .5, size * .39, size * .125, opacity * .64 / (1 + lift * .26));
+      return true;
+    }
     const bracing = a?.type === 'rush' || a?.type === 'jaws';
     const squash = reduced ? 0 : charge * (bracing ? 0.11 : 0.075) + impact * 0.095 + dig * 0.47;
     c.save();
     c.translate(p.x, p.y);
-    if (e.hp > 0) {
-      c.fillStyle = '#1b263a66';
-      c.beginPath();
-      c.ellipse(0, 1, size * (0.28 - 0.05 * leap), size * 0.072, 0, 0, tau);
-      c.fill();
-    }
     if (e.hp > 0 && (e.major || a?.phase === 'recover')) {
       const open = a?.phase === 'recover';
       ring(c, 0, 0.4, size * 0.32, size * 0.092, open ? '#c8ff9f' : '#6a839c', open ? 1.8 : 1.1);

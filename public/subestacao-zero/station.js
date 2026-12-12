@@ -246,29 +246,6 @@ const Station = (() => {
       rounded(c, x, y, w, 14, 6, '#556c64');
       for (let k = 5; k < w - 4; k += 5) rounded(c, x + k, y + 3, 2.4, 8, 1.2, '#314c4a');
     }
-    for (const [gx, gy, angle] of gates) {
-      c.save();
-      c.translate(gx * unit, gy * unit);
-      c.rotate(angle);
-      rounded(c, -33, 1, 66, 6, 3, '#546961');
-      c.save();
-      c.beginPath();
-      c.roundRect(-32, 1, 64, 5, 2.5);
-      c.clip();
-      for (let i = -35; i < 34; i += 10)
-        line(
-          c,
-          [
-            [i, 7],
-            [i + 6, 0],
-          ],
-          '#e7b969',
-          4,
-        );
-      c.restore();
-      c.restore();
-    }
-
     const { x, y, r } = rotor;
     lamp(c, x, y + 3, r + 18, '#0b2c3bd4');
     disc(c, x, y + 2, r + 8, '#3a5250');
@@ -297,7 +274,7 @@ const Station = (() => {
     conduit(c, pipe, 5);
     c.restore();
   }
-  function underworks(c, view) {
+  function underworks(c, view, gateArt) {
     c.save();
     floorSpace(c, view);
     // Service bridges and cable runs connect the isolated combat floor to the plant.
@@ -312,28 +289,20 @@ const Station = (() => {
       c.rotate(angle);
       c.fillStyle = enamel(c, 0, -31, 0, 31, '#305158', '#162e32', '#071d24');
       c.fillRect(0, -31, 93, 62);
-      for (let n = 1; n < 92; n += 6)
-        line(
-          c,
-          [
-            [n, -26],
-            [n, 26],
-          ],
-          '#486061',
-          1.4,
-        );
+      if (gateArt.naturalWidth) {
+        c.globalAlpha = .74;
+        for (let j = 0; j < 4; j++)
+          c.drawImage(gateArt, 201, 225, 697, 93, 0, -28 + j * 14, 93, 14);
+        c.globalAlpha = 1;
+      }
       for (const edge of [-30, 30]) {
-        line(
-          c,
-          [
-            [0, edge],
-            [93, edge],
-          ],
-          '#886443',
-          3.5,
-        );
+        rounded(c, 0, edge - 3, 93, 6, 1, '#131e20');
+        if (gateArt.naturalWidth)
+          c.drawImage(gateArt, 194, 201, 713, 24, 0, edge - 2.7, 93, 4.6);
         for (let n = 9; n < 93; n += 22) {
-          rounded(c, n, edge - 2.6, 4, 5.2, 1.2, '#c39763');
+          rounded(c, n, edge - 3, 4.4, 6, 1.3, enamel(c, n, edge - 3, n, edge + 3,
+            '#ffce84', '#ac7435', '#583e29'));
+          disc(c, n + 2, edge, .85, '#694528');
         }
         lamp(c, 22, edge, 13, '#ffae41bf');
         rounded(c, 19, edge - 1.6, 6, 3.2, 1.4, '#ffe5a0');
@@ -389,59 +358,100 @@ const Station = (() => {
     }
     c.restore();
   }
-  function shutters(c, view, game, t, reduced) {
-    for (let i = 0; i < gates.length; i++) {
-      const [gx, gy] = gates[i],
-        side = i === 1 || i === 2;
-      const a = view.project(gx - (side ? 0 : 1.52), gy - (side ? 1.52 : 0));
-      const b = view.project(gx + (side ? 0 : 1.52), gy + (side ? 1.52 : 0));
-      const ix = side ? (i === 1 ? -0.55 : 0.55) : 0,
-        iy = side ? 0 : i === 0 ? -0.55 : 0.55;
-      const lip = view.project(gx + ix, gy + iy),
-        foot = view.project(gx, gy);
-      const height = i < 2 ? 23 : 4;
-      let open = 0;
-      if (game) {
-        if (game.pending && game.gates.includes(i)) open = Math.max(0, 1 - game.spawnIn / 0.42);
-        if (game.lastGates.includes(i))
-          open = Math.max(open, Math.min(1, Math.max(0, (0.8 - game.doorAge) / 0.4)));
-      } else open = i === 0 ? (1 + Math.sin(t * 0.9)) * 0.45 : 0;
-      if (reduced) open = open > 0.5 ? 1 : 0;
-      const gap = 19 * open;
-      c.save();
-      c.transform(
-        (b.x - a.x) / 40,
-        (b.y - a.y) / 40,
-        (lip.x - foot.x) / 15,
-        (lip.y - foot.y - height * view.relief) / 15,
-        a.x,
-        a.y,
-      );
-      c.lineCap = 'round';
-      rounded(c, -3, -1, 46, 19, 4, '#384f4f');
-      rounded(c, -1, 0, 42, 16, 3, '#243a3d');
-      for (const [start, w] of [
-        [0, 20 - gap],
-        [20 + gap, 20 - gap],
-      ]) {
-        if (w < 1.1) continue;
-        rounded(
-          c,
-          start,
-          0.8,
-          w,
-          14,
-          Math.min(2.5, w * 0.45),
-          enamel(c, 0, 15, 0, 0, '#c4d0b7', '#85a59a', '#56786f'),
-        );
-        for (const y of [4.5, 9]) rounded(c, start + w * 0.14, y, w * 0.72, 1.3, 0.6, '#5f7d72');
+  // Shorten just the long panels, preserving the round lenses and the split medallion.
+  const gateScale = .117;
+  const lensX = 332 * gateScale;
+  let gate;
+  function prepareGate(art) {
+    gate = document.createElement('canvas');
+    gate.width = 864;
+    gate.height = 276;
+    const g = gate.getContext('2d');
+    g.drawImage(art, 8, 184, 174, 164, 0, 0, 174, 164);
+    g.drawImage(art, 182, 184, 736, 164, 174, 0, 516, 164);
+    g.drawImage(art, 918, 184, 174, 164, 690, 0, 174, 164);
+    g.drawImage(art, 182, 51, 258, 96, 0, 180, 148, 96);
+    g.drawImage(art, 440, 51, 220, 96, 148, 180, 220, 96);
+    g.drawImage(art, 660, 51, 258, 96, 368, 180, 148, 96);
+  }
+  // Motion follows the actual spawn clock, including pause and simultaneous entries.
+  function aperture(game, i, t, reduced) {
+    if (!game) return i === 0 && !reduced ? Math.max(0, Math.sin(t * .96)) ** 2 : 0;
+    const arriving = (game.pending || game.bossArrival) && game.gates.includes(i);
+    const opening = arriving ? 1 - game.spawnIn / .48 : 0;
+    const closing = game.lastGates.includes(i) ? (.89 - game.doorAge) / .4 : 0;
+    const x = Math.min(1, Math.max(0, opening, closing));
+    return reduced ? Number(x >= .5) : x * x * (3 - 2 * x);
+  }
+  function slide(c, gateArt, open) {
+    if (!gateArt.naturalWidth) {
+      rounded(c, -47, -7, 94, 14, 4, '#233c40');
+      for (const side of [-1, 1]) {
+        const width = 33 * (1 - open);
+        if (width > 0) rounded(c, side < 0 ? -33 : 33 - width, -6, width, 12, 1, '#558577');
+        rounded(c, side * 40 - 7, -8, 14, 16, 4, '#cd8f36');
       }
-      for (const x of [-2.8, 40]) {
-        rounded(c, x, -1.4, 3.1, 18.8, 1.5, '#c5a46e');
-        rounded(c, x + 0.5, 12, 2.1, 3.5, 1, '#ffe5a6');
+      return;
+    }
+    if (!gate) prepareGate(gateArt);
+    c.save();
+    c.scale(gateScale, gateScale);
+    c.drawImage(gate, 0, 0, 864, 164, -432, -82, 864, 164);
+    const span = 258 * (1 - open);
+    if (span > 0) {
+      c.drawImage(gate, 258 - span, 180, span, 96, -258, -43, span, 96);
+      c.drawImage(gate, 258, 180, span, 96, 258 - span, -43, span, 96);
+    }
+    c.restore();
+  }
+  function shutters(c, view, game, t, reduced, gateArt) {
+    const arrival = game?.bossArrival === 'dynamo';
+    c.save();
+    floorSpace(c, view);
+    for (let i = 0; i < gates.length; i++) {
+      const [gx, gy, angle] = gates[i];
+      const order = arrival ? (i - game.gates[0] + 4) % 4 : 0;
+      const dark = game?.boss?.hp > 0 || (arrival && (reduced || 1.6 - game.spawnIn > .2 + order * .28));
+      const warning = !dark && (game
+        ? (game.pending > 0 || game.bossArrival) && game.gates.includes(i) && game.spawnIn < 1.05
+        : i === 0);
+      const open = aperture(game, i, t, reduced);
+      const afterglow = !dark && !reduced && game?.lastGates.includes(i)
+        ? Math.max(0, 1 - game.doorAge / .38) : 0;
+      const glow = warning ? (reduced ? 1 : .76 + .22 * Math.cos(t * 6)) : afterglow;
+      c.save();
+      c.translate(gx * unit, gy * unit);
+      c.rotate(angle);
+      c.translate(0, -7.6);
+      if (glow) {
+        StageArt.light(c, 'amber', -lensX, 11, 36, 62, glow * .63);
+        StageArt.light(c, 'amber', lensX, 11, 36, 62, glow * .63);
+      }
+      if (open > 0) Ground.contact(c, 0, 2, 42 * open, 17, .48 * open);
+      // Keep highlights on the same side across opposing gates.
+      if (i === 1 || i === 3) c.rotate(Math.PI);
+      const vertical = i === 1 || i === 2;
+      Ground.contact(c, 2, vertical ? -5 : 5, 61, 13, .77);
+      for (let side = -1; side <= 1; side += 2)
+        Ground.contact(c, side * 39 + 2, vertical ? -4 : 4, 16, 12, .78);
+      rounded(c, -45, vertical ? -9.2 : -6.2, 91, 15.4, 3, '#193438');
+      slide(c, gateArt, open);
+      for (let side = -1; side <= 1; side += 2) {
+        const x = side * lensX;
+        if (dark) disc(c, x, 0, 2.13, '#243c3cf5');
+        else if (glow) {
+          StageArt.light(c, 'hot', x, 0, 16, 16, glow * .74);
+          StageArt.light(c, 'gold', x, 0, 9, 9, glow * .82);
+          c.globalAlpha = warning ? 1 : glow;
+          disc(c, x, 0, 2.12, '#ed6515');
+          disc(c, x, -.12, 1.74, '#ffb123');
+          disc(c, x - .25, -.39, 1.18, '#fff8cc');
+          c.globalAlpha = 1;
+        } else StageArt.light(c, 'green', x, 0, 5, 5, .28);
       }
       c.restore();
     }
+    c.restore();
   }
   // Feet are anchored to the maintenance strip outside the combat area.
   const fixtures = [
@@ -450,7 +460,7 @@ const Station = (() => {
     { x: 13.9, y: -0.35, part: 0, size: 53 },
     { x: 16.4, y: -0.4, part: 2, size: 37 },
     { x: -0.25, y: 10.1, part: 2, size: 38 },
-    { x: 18.25, y: 10.3, part: 1, size: 42 },
+    { x: 18.25, y: 10.98, part: 1, size: 42 },
     { x: 4.4, y: 13.35, part: 1, size: 34 },
   ];
   function machines(c, view, atlas) {
@@ -472,33 +482,12 @@ const Station = (() => {
     for (const { x, y, part, size } of fixtures) {
       const p = view.project(x, y);
       const bottom = p.y + (top ? size * 0.42 : 3);
-      c.fillStyle = '#263d394d';
-      c.beginPath();
-      c.ellipse(
-        p.x + 1,
-        bottom - (top ? size * 0.25 : 2),
-        size * 0.4,
-        size * (top ? 0.26 : 0.12),
-        0,
-        0,
-        2 * Math.PI,
-      );
-      c.fill();
-      c.drawImage(
-        atlas,
-        part * cell,
-        top ? cell : 0,
-        cell,
-        cell,
-        p.x - size / 2,
-        bottom - size,
-        size,
-        size,
-      );
+      Ground.fixture(c, atlas, part * cell, top ? cell : 0, cell, p.x, bottom, size);
     }
-    const panel = view.project(18.2, 9.15);
+    const panel = view.project(18.2, 9.66);
     c.save();
     c.translate(panel.x, panel.y);
+    Ground.contact(c, 2, -1, 18, 6, .7);
     rounded(c, -13, -19, 26, 20, 3.5, '#354a49');
     rounded(c, -12, -19, 24, 17, 3, enamel(c, 0, -19, 0, -2, '#a5c0b3', '#658b82', '#526d65'));
     for (const x of [-5.4, 5.4]) {
@@ -653,7 +642,7 @@ const Station = (() => {
     if (!atlas.naturalWidth) return;
     const companions = [0, 3, 1, 2, 6, 2, 1, 6, 7, 8];
     const props = [
-      [-0.36, 3.15, index, 73],
+      [-0.36, 2.73, index, 73],
       [15.1, -0.6, companions[index], 48],
       [-0.6, 10.8, companions[index], 39],
       [18.05, 10.5, index, 57],
@@ -662,36 +651,8 @@ const Station = (() => {
       const p = view.project(x, y),
         cell = atlas.naturalWidth / 3;
       const bottom = p.y + (view.relief < 0.5 ? size * 0.32 : 4);
-      c.fillStyle = '#172e3854';
-      c.beginPath();
-      c.ellipse(p.x, bottom - 2, size * 0.35, size * 0.1, 0, 0, Math.PI * 2);
-      c.fill();
-      c.drawImage(
-        atlas,
-        ((id - 1) % 3) * cell,
-        Math.floor((id - 1) / 3) * cell,
-        cell,
-        cell,
-        p.x - size / 2,
-        bottom - size,
-        size,
-        size,
-      );
-    }
-  }
-  const gateReflection = document.createElement('canvas');
-  gateReflection.width = 120;
-  gateReflection.height = 104;
-  {
-    const g = gateReflection.getContext('2d');
-    g.scale(1, 2.8);
-    for (const x of [26, 94]) {
-      const glow = g.createRadialGradient(x, -2, 0, x, -2, 36);
-      glow.addColorStop(0, '#ffe0a3d6');
-      glow.addColorStop(0.35, '#ffc16f80');
-      glow.addColorStop(1, '#ffac5900');
-      g.fillStyle = glow;
-      g.fillRect(x - 36, 0, 72, 36);
+      Ground.fixture(c, atlas, ((id - 1) % 3) * cell, Math.floor((id - 1) / 3) * cell,
+        cell, p.x, bottom, size);
     }
   }
   function atmosphere(c, view, t, game, reduced, sector) {
@@ -749,30 +710,6 @@ const Station = (() => {
         1.4,
       );
     c.restore();
-    for (let i = 0; i < 4; i++) {
-      const [gx, gy, angle] = gates[i];
-      const arrival = game?.bossArrival === 'dynamo';
-      const order = arrival ? (i - game.gates[0] + 4) % 4 : 0;
-      const dark = boss || (arrival && (reduced || 1.6 - game.spawnIn > 0.2 + order * 0.28));
-      const warning =
-        !dark &&
-        (game ? game.pending > 0 && game.gates.includes(i) && game.spawnIn < 1.05 : i === 0);
-      c.save();
-      c.translate(gx * unit, gy * unit);
-      c.rotate(angle);
-      const glow = warning && !reduced ? 0.72 + 0.27 * Math.sin(time * 5) : 1;
-      c.globalAlpha = glow;
-      if (warning) {
-        c.drawImage(gateReflection, -60, 0, 120, 82);
-      }
-      for (const x of [-34, 32]) {
-        disc(c, x, -2, 4.4, '#786749');
-        disc(c, x, -2, 3.2, warning ? '#ffc36b' : dark ? '#475956' : '#86c6af');
-        disc(c, x - 0.8, -3, 1.25, warning ? '#fff0b3' : dark ? '#69756b' : '#cff6d9');
-        if (warning) lamp(c, x, -2, 16, '#ffad555e');
-      }
-      c.restore();
-    }
     if (!reduced && sector?.index > 1) {
       for (let i = 0; i < 6 + sector.index; i++) {
         const f = (time * (sector.index === 6 ? 0.48 : 0.23) + i * 0.618) % 1;

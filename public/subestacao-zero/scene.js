@@ -22,12 +22,15 @@ const Arena = (() => {
   const project = (x, y) => camera.project(x, y);
   const floors = [new Image(), new Image()];
   const machinery = new Image();
+  const gateArt = new Image();
   const landmarks = new Image();
   let previewSector = 0;
   function refreshRooms() {
     camera.scene = null;
   }
   floors[0].onload = floors[1].onload = machinery.onload = landmarks.onload = refreshRooms;
+  gateArt.onload = refreshRooms;
+  gateArt.src = 'comportas.webp';
   landmarks.src = 'setores.webp';
   floors[0].src = 'pisos-setores-a.webp';
   machinery.src = 'maquinas-esmaltadas.webp';
@@ -42,7 +45,7 @@ const Arena = (() => {
     bg.scale(2, 2);
     bg.translate(apron, apron);
     bg.lineJoin = bg.lineCap = 'round';
-    Station.underworks(bg, view);
+    Station.underworks(bg, view, gateArt);
     const floor = floors[sector.index < 6 ? 0 : 1];
     if (!floor.src) floor.src = 'pisos-setores-b.webp';
     Station.deck(bg, view, floor, sector);
@@ -424,14 +427,22 @@ const Arena = (() => {
     else if (e.kind === 'ram') size = 39;
     return size * spriteScale;
   }
-  function rareBody(c, e, p, viewName, facing) {
+  function rareBody(c, e, p, viewName, facing, shadowOnly) {
     const back = viewName === 'back' || viewName === 'rearDiagonal';
     const img = rareSprites[Number(back)].naturalWidth ? rareSprites[Number(back)] : rareSprites[0];
     const size = infectedHeight(e);
+    const bob = motion.matches ? 0 : Math.abs(Math.sin(e.gait)) * (e.walkBlend || 0) * 1.4;
+    if (shadowOnly) {
+      const cell = img.naturalWidth / 5;
+      if (cell) Ground.project(c, p.x, p.y, size, img, (e.habitat % 5) * cell,
+        Math.floor(e.habitat / 5) * cell, cell, cell, facing, bob);
+      Ground.contact(c, p.x, p.y, 13, 4.7, .61 - bob * .12);
+      return;
+    }
     c.save();
     c.translate(p.x, p.y);
     if (e.hp > 0) {
-      c.fillStyle = '#51412699';
+      c.fillStyle = '#a9651929';
       c.beginPath();
       c.ellipse(0, 1, 10.3, 3.5, 0, 0, 2 * Math.PI);
       c.fill();
@@ -439,7 +450,6 @@ const Arena = (() => {
       c.lineWidth = 1.2;
       c.stroke();
     }
-    const bob = motion.matches ? 0 : Math.abs(Math.sin(e.gait)) * (e.walkBlend || 0) * 1.4;
     c.translate(0, -bob);
     c.scale(facing, 1);
     if (img.naturalWidth) {
@@ -488,17 +498,16 @@ const Arena = (() => {
     }
     c.restore();
   }
-  function character(c, e, hero, t) {
+  function character(c, e, hero, t, shadowOnly = false) {
     if (!bodies.frontDiagonal) return;
     const p = project(e.x, e.y);
     const firing = hero && e.recoil > 0;
     const aimX = (firing ? e.shotHeadingX : undefined) ?? e.headingX ?? 1;
     const aimY = (firing ? e.shotHeadingY : undefined) ?? e.headingY ?? 0;
-    const ahead = project(e.x + aimX, e.y + aimY);
-    const angle = Math.atan2(ahead.y - p.y, ahead.x - p.x);
+    const angle = Math.atan2(aimY, aimX);
     const [viewName, facing] = octants[bodySector(e, angle)];
     if (e.kind === 'rare') {
-      rareBody(c, e, p, viewName, facing);
+      rareBody(c, e, p, viewName, facing, shadowOnly);
       return;
     }
     const boss = e.kind === 'dynamo',
@@ -508,10 +517,10 @@ const Arena = (() => {
     const animal = (runner || roller) && animalBodies[viewName];
     if (
       (e.kind === 'guardian' || e.kind === 'sentinel') &&
-      GuardianArt.body(c, camera, e, viewName, facing, motion.matches)
+      GuardianArt.body(c, camera, e, viewName, facing, motion.matches, shadowOnly)
     )
       return;
-    if (boss && Transformer.draw(c, camera, e, viewName, facing, motion.matches)) return;
+    if (boss && Transformer.draw(c, camera, e, viewName, facing, motion.matches, shadowOnly)) return;
     const elite = (ram || boss) && eliteBodies[viewName];
     const brace = e.attack?.phase === 'windup' && viewName === 'front';
     const worker = !hero && e.kind === 'worker';
@@ -527,9 +536,8 @@ const Arena = (() => {
       still = motion.matches || down;
     const drive = still ? 0 : (e.walkBlend ?? 0);
     const gait = e.gait ?? 0;
-    const travel = project(e.x + (e.moveX ?? 0), e.y + (e.moveY ?? 0));
-    const tx = travel.x - p.x,
-      ty = travel.y - p.y,
+    const tx = e.moveX ?? 0,
+      ty = e.moveY ?? 0,
       len = Math.hypot(tx, ty) || 1;
     const dx = (tx / len) * facing,
       dy = ty / len;
@@ -539,6 +547,29 @@ const Arena = (() => {
     const runPhase = runner ? (gait / (Math.PI * 2)) % 1 : 0;
     const flight = runner ? drive * Math.max(0, 1 - ((runPhase - 0.43) / 0.22) ** 2) : 0;
     const landing = runner ? drive * Math.max(0, 1 - ((runPhase - 0.76) / 0.105) ** 2) : 0;
+    const holding = hero && !down;
+    const armed = holding && armedBodies[viewName];
+    if (shadowOnly) {
+      const lift = flight * 6.4;
+      const size = height * (down ? .72 : 1);
+      const weight = down ? .72 : roller || e.heavy ? 1.08 : 1;
+      Ground.project(c, p.x, p.y, size, (armed || pose).base, (rig.column ?? frame) * 208,
+        0, 208, 224, facing, lift, weight);
+      const width = height * (roller || ram || e.heavy ? .42 : .36);
+      Ground.contact(c, p.x + .6, p.y - 1.1, width * (1 + landing * .15),
+        height * .136, (.5 + .12 * landing) * (1 - .76 * flight));
+      if (down || flight > .9) return;
+      // Match the phase and reach of drawLeg. The rising boot loses contact first.
+      const reach = Math.cos(gait) * drive * (frame === 3 ? 17 : frame === 2 ? 22 : 24);
+      for (let foot = -1; foot <= 1; foot += 2) {
+        const planted = 1 - Math.max(0, foot * stride);
+        const footX = (rig.split - 104 + foot * (24 - dx * reach)) * scale * facing;
+        const footY = -foot * dy * reach * .78 * scale;
+        Ground.contact(c, p.x + footX, p.y + footY - 1.24, height * .164, height * .064,
+          .59 * planted * (1 - flight));
+      }
+      return;
+    }
     const stretch = 0.055 * flight - 0.074 * landing;
     const bob = idle - Math.abs(stride) * (runner ? 0.4 : e.heavy ? 0.68 : 1.05);
     let recoil = 0;
@@ -560,30 +591,15 @@ const Arena = (() => {
         stride * (hero ? 0.021 : e.heavy ? 0.034 : 0.057) -
         recoil * 0.039 +
         hurt;
-    const shadowRadius = roller ? 19 : hero || ram ? 10 : e.heavy ? 13 : 8 - flight * 2 + landing;
     c.save();
-    if (flight > 0) {
-      c.save();
-      c.globalAlpha *= 1 - flight * 0.38;
-    }
-    if (hero || e.hp > 0) {
-      if (hero && !down) {
-        c.fillStyle = e.index ? '#0b5466a8' : '#8c4c19a8';
-        c.strokeStyle = e.index ? '#83fffa' : '#ffde84';
-        c.lineWidth = 1.15;
-        c.beginPath();
-        c.ellipse(p.x, p.y - .25, 11.4, 4.5, 0, 0, Math.PI * 2);
-        c.fill();
-        c.stroke();
-      }
-      c.fillStyle = '#0b202a63';
+    if (holding) {
+      c.fillStyle = e.index ? '#0b546655' : '#8c4c1955';
+      c.strokeStyle = e.index ? '#83fffa' : '#ffde84';
+      c.lineWidth = 1.15;
       c.beginPath();
-      c.ellipse(p.x + 1, p.y + 0.7, shadowRadius, 4, 0, 0, Math.PI * 2);
+      c.ellipse(p.x, p.y - .25, 11.4, 4.5, 0, 0, Math.PI * 2);
       c.fill();
-      c.fillStyle = '#14272d45';
-      c.beginPath();
-      c.ellipse(p.x, p.y + 0.4, shadowRadius * 0.65, 1.9, 0, 0, Math.PI * 2);
-      c.fill();
+      c.stroke();
     }
     if (e.hp > 0 && !still && (hero || runner) && drive > 0.45) {
       const step = (gait / Math.PI) % 1;
@@ -607,9 +623,6 @@ const Arena = (() => {
         c.restore();
       }
     }
-    if (flight > 0) c.restore();
-    const holding = hero && !down;
-    const armed = holding && armedBodies[viewName];
     const behind = viewName === 'back' || viewName === 'rearDiagonal';
     const grip = holding && {
       angle, view: viewName, bodyFacing: facing, bob, lean, recoil, height, reduced: still, armed: !!armed,
@@ -744,6 +757,7 @@ const Arena = (() => {
     if (u < lead || !sheet?.image.naturalWidth) {
       c.save();
       c.globalAlpha *= fade;
+      character(c, e, false, t, true);
       infected(c, e, t);
       c.restore();
       return;
@@ -762,23 +776,20 @@ const Arena = (() => {
     const unit = size / 64;
     const x = sheet.anchors[anchor] * unit, y = sheet.anchors[anchor + 1] * unit;
     c.save();
-    c.translate(p.x, p.y);
-    if (!motion.matches) {
-      const f = Math.min(1, Math.max(0, (u - lead) / (contact - lead)));
-      const flight = 4 * f * (1 - f);
-      const drift = electric ? 1.6 : weight ? 2 : 3.8 + Math.sin(b.seed);
-      const offset = Math.sign(pushX) * Math.sin(angle) * f * drift;
-      c.fillStyle = '#091a2048';
-      c.globalAlpha *= fade;
-      c.beginPath();
-      c.ellipse(offset + Math.sign(pushX) * Math.sin(angle) * f * size * .28,
-        -Math.cos(angle) * f * size * .18, size * (.23 + f * .18), size * .13, 0, 0, Math.PI*2);
-      c.fill();
-      c.globalAlpha = 1;
-      c.translate(offset, -Math.cos(angle) * f * drift - flight * (weight ? .7 : electric ? 2 : 3.7));
-    }
-    c.scale(mirror, 1);
+    const f = motion.matches ? 1 : Math.min(1, Math.max(0, (u - lead) / (contact - lead)));
+    const flight = 4 * f * (1 - f);
+    const drift = motion.matches ? 0 : electric ? 1.6 : weight ? 2 : 3.8 + Math.sin(b.seed);
+    c.translate(p.x + mirror * Math.sin(angle) * f * drift, p.y - Math.cos(angle) * f * drift);
     c.globalAlpha *= fade;
+    // Spread the contact from the boots to the torso and head in the fall direction.
+    const spreadX = mirror * Math.sin(angle) * f * size;
+    const spreadY = -Math.cos(angle) * f * size;
+    const contactWeight = 1 - flight * .58;
+    Ground.contact(c, 1, 0, size * .32, size * .124, (.58 - f * .27) * contactWeight);
+    Ground.contact(c, 1 + spreadX * .33, 1 + spreadY * .22, size * .38, size * .18, .55 * contactWeight);
+    Ground.contact(c, 2 + spreadX * .66, 1 + spreadY * .44, size * .32, size * .18, .6 * f * contactWeight);
+    c.translate(0, -flight * (weight ? .7 : electric ? 2 : 3.7));
+    c.scale(mirror, 1);
     c.drawImage(sheet.image, frame * w, row * h, w, h, x, y, w * unit, h * unit);
     const shockAge = t - e.discharge?.at;
     if (electric && shockAge >= 0 && shockAge < timing.bodyCurrent) {
@@ -1068,11 +1079,11 @@ const Arena = (() => {
     c.save();
     c.translate(p.x, p.y);
     c.globalAlpha = 0.4 + 0.6 * Math.min(1, drop.life);
-    c.fillStyle = '#20312c70';
-    c.beginPath();
-    c.ellipse(0, 0, 8, 2.6, 0, 0, Math.PI * 2);
-    c.fill();
-    c.translate(0, -7.5 - 4 * progress * (1 - progress) * 22);
+    const lift = 4 * progress * (1 - progress);
+    const radius = drop.treasure ? 13 : drop.kind === 'gold' ? 9.5 : 8.5;
+    Ground.contact(c, 1.6 + lift * 5, .6 + lift * 3, radius + lift * 3, 3.9 + lift * 2, .52 - .35 * lift);
+    Ground.contact(c, 0, 0, radius * .61, 1.9, .48 * (1 - lift));
+    c.translate(0, -7.5 - lift * 22);
     c.lineJoin = 'round';
     c.lineWidth = 1.5;
     if (drop.kind === 'gold') {
@@ -1287,11 +1298,11 @@ const Arena = (() => {
     }
     c.restore();
   }
-  function treasureBurst(c, b) {
+  function treasureBurst(c, b, shadowOnly = false) {
     const p = project(b.x, b.y),
       u = Math.min(1, b.age / b.duration);
     c.save();
-    c.translate(p.x, p.y - 5);
+    c.translate(p.x, p.y - (shadowOnly ? 0 : 5));
     c.globalAlpha = Math.min(1, (1 - u) * 4);
     if (motion.matches) {
       c.strokeStyle = '#ffe29a';
@@ -1300,7 +1311,7 @@ const Arena = (() => {
       c.ellipse(0, 0, 19, 8, 0, 0, Math.PI * 2);
       c.stroke();
     } else {
-      StageArt.light(c, 'gold', 0, 0, 55, 34, (1-u)*.92);
+      if (!shadowOnly) StageArt.light(c, 'gold', 0, 0, 55, 34, (1-u)*.92);
       for (let i = 0; i < 21; i++) {
         const angle = b.seed + i * 2.39996,
           distance = (20 + (i % 5) * 6) * (1 - (1 - u) ** 2);
@@ -1309,6 +1320,10 @@ const Arena = (() => {
         const height = (22 + (i % 4) * 6) * 4 * flight * (1 - flight) + 6 * Math.sin(bounce * Math.PI);
         const x = Math.cos(angle) * distance,
           y = Math.sin(angle) * distance * 0.44 - height;
+        if (shadowOnly) {
+          Ground.contact(c, x + height * .24, y + height * 1.15, 5.5, 2.4, .39 / (1 + height * .12));
+          continue;
+        }
         coin(c, x, y, 8.2 + i % 3, i * 0.37 + u * (1.15 + (i % 3) * 0.18));
         if (i % 3 === 0) StageArt.star(c, x + 3, y - 4, 2.7, '#fff1af');
       }
@@ -1600,7 +1615,7 @@ const Arena = (() => {
     if (home) poseDemo(t);
     const world = state || demo;
     Station.atmosphere(ctx, camera, t, state, motion.matches, sector);
-    Station.shutters(ctx, camera, state, motion.matches ? 0 : t, motion.matches);
+    Station.shutters(ctx, camera, state, motion.matches ? 0 : t, motion.matches, gateArt);
     if (state) StageArt.deck(ctx, camera, state, t, motion.matches);
     world.pools.forEach((f) => {
       foam(ctx, f, t);
@@ -1618,6 +1633,8 @@ const Arena = (() => {
             camera.aimHeight * (1 - flight) -
             Math.sin(flight * Math.PI) * 12;
           ctx.save();
+          const lift = a.y + (b.y - a.y) * flight - y;
+          Ground.contact(ctx, x + lift * .34, y + lift * 1.26, 5, 2.3, .4 / (1 + lift * .09));
           ctx.translate(x, y);
           ctx.rotate(flight * 3);
           const w = (7.2 * bottle.naturalWidth) / bottle.naturalHeight;
@@ -1636,10 +1653,13 @@ const Arena = (() => {
         }
       }
     });
+    // Draw the entire shadow pass on the floor, below bodies and danger indicators.
+    for (const e of world.enemies) if (e.hp > 0) character(ctx, e, false, t, true);
+    for (const e of world.players) character(ctx, e, true, t, true);
     if (state) {
       for (const b of state.bursts) {
-        if (b.kind !== 'fall') continue;
-        fallen(ctx, b, t);
+        if (b.kind === 'treasure' && !motion.matches) treasureBurst(ctx, b, true);
+        if (b.kind === 'fall') fallen(ctx, b, t);
       }
       for (const drop of state.drops) drawDrop(ctx, drop);
       Station.overloadZones(ctx, camera, state.overloads, motion.matches);
@@ -1696,21 +1716,13 @@ const Arena = (() => {
       const zoom = (canvas.height - padding - 10) / 39;
       c.scale(zoom, zoom);
       c.translate(-origin.x, -origin.y);
-      character(
-        c,
-        {
-          x: 0,
-          y: 0,
-          index: i,
-          hp: 5,
-          weapon: Balance.weapons.pistol,
-          outfit,
-          headingX: Math.cos(a),
-          headingY: Math.sin(a),
-        },
-        true,
-        0,
-      );
+      const operator = {
+        x: 0, y: 0, index: i, hp: 5,
+        weapon: Balance.weapons.pistol, outfit,
+        headingX: Math.cos(a), headingY: Math.sin(a),
+      };
+      character(c, operator, true, 0, true);
+      character(c, operator, true, 0);
       c.restore();
     }
   }
