@@ -18,8 +18,8 @@ const Grip = (() => {
     chain: { row: 2, x: .16, y: .69, aspect: 152 / 256, tip: [.99, .31], support: [.47, .52] },
   };
   const uniforms = [
-    { edge: '#64432f', cloth: '#c88a4c', light: '#efbd79', cuff: '#f2d5a2', glove: '#75503b', seam: '#ad8058' },
-    { edge: '#384851', cloth: '#47747d', light: '#76a2a5', cuff: '#afd0c4', glove: '#8c6850', seam: '#c39a71' },
+    { edge: '#603921', cloth: '#d37d30', light: '#ffc36a', cuff: '#ffe198', glove: '#70412b', seam: '#bf8352' },
+    { edge: '#1f303f', cloth: '#306777', light: '#65bbbf', cuff: '#8ff2df', glove: '#88563c', seam: '#d79c6e' },
   ];
 
   function sleeve(c, sx, sy, ex, ey, palette) {
@@ -28,9 +28,11 @@ const Grip = (() => {
     c.rotate(Math.atan2(ey - sy, ex - sx));
     const length = Math.hypot(ex - sx, ey - sy);
     const shade = c.createLinearGradient(0, -2.4, 0, 2.4);
-    shade.addColorStop(0, palette.light);
-    shade.addColorStop(.43, palette.cloth);
-    shade.addColorStop(1, palette.edge);
+    // Keep the highlight on the lit side when mirroring the pose.
+    const right = ex >= sx;
+    shade.addColorStop(0, right ? palette.light : palette.edge);
+    shade.addColorStop(.48, palette.cloth);
+    shade.addColorStop(1, right ? palette.edge : palette.light);
     c.fillStyle = shade;
     c.strokeStyle = palette.edge;
     c.lineWidth = .64;
@@ -43,6 +45,7 @@ const Grip = (() => {
     c.fill();
     c.stroke();
     c.strokeStyle = palette.light;
+    if (!right) c.scale(1, -1);
     c.lineWidth = .5;
     c.beginPath();
     c.moveTo(-.65, -1.6);
@@ -53,6 +56,12 @@ const Grip = (() => {
     c.beginPath();
     c.moveTo(length - 1.05, -1.8);
     c.quadraticCurveTo(length - .3, 0, length - 1.05, 1.7);
+    c.stroke();
+    c.strokeStyle = '#fff7d9cc';
+    c.lineWidth = .45;
+    c.beginPath();
+    c.moveTo(length - 1.15, -1.8);
+    c.lineTo(length - .85, -.85);
     c.stroke();
     c.restore();
   }
@@ -70,6 +79,12 @@ const Grip = (() => {
     c.lineWidth = 2.75;
     c.strokeStyle = palette.glove;
     c.stroke();
+    c.beginPath();
+    c.moveTo(ex, ey - .9);
+    c.lineTo(palm.x, palm.y - .9);
+    c.strokeStyle = palette.seam;
+    c.lineWidth = .58;
+    c.stroke();
     sleeve(c, shoulder.x, shoulder.y, ex, ey, palette);
   }
 
@@ -80,14 +95,18 @@ const Grip = (() => {
     c.rotate(support ? -.20 : -.35);
     c.lineWidth = .55;
     c.strokeStyle = palette.edge;
-    c.fillStyle = palette.glove;
+    const leather = c.createLinearGradient(0, -1.4, 0, 1.55);
+    leather.addColorStop(0, palette.seam);
+    leather.addColorStop(.55, palette.glove);
+    leather.addColorStop(1, '#392626');
+    c.fillStyle = leather;
     c.beginPath();
-    c.roundRect(-1.6, -1.05, support ? 3.25 : 3.6, support ? 2.45 : 2.75, [1.1, .85, 1, .95]);
+    c.roundRect(-1.75, -1.3, support ? 3.55 : 3.8, support ? 2.8 : 3, [1.3, 1, 1, 1.1]);
     c.fill();
     c.stroke();
-    c.strokeStyle = palette.seam;
+    c.strokeStyle = palette.cuff;
     c.lineCap = 'round';
-    c.lineWidth = .8;
+    c.lineWidth = .47;
     c.beginPath();
     c.moveTo(-1.1, -.48);
     c.quadraticCurveTo(-.55, -1.07, .87, -1.02);
@@ -139,9 +158,12 @@ const Grip = (() => {
     const primary = shoulder(bodyFacing > 0 ? 0 : 2);
     const secondary = shoulder(bodyFacing > 0 ? 2 : 0);
     const rear = Math.max(0, -dy);
+    // Clear the oversized helmet in three-quarter back views. Keep the
+    // forward offset continuous while turning through the vertical.
     const reach = (pistol ? 8.6 : 8.9) + 6 * rear * Math.abs(dx) - recoil * (pistol ? 2.6 : 1.7);
+    const shoulderOffset = rear ** 14 * height * .229;
     const palm = {
-      x: primary.x * .33 + dx * reach + rear ** 10 * height * .266,
+      x: primary.x * .33 + dx * (reach + rear * 4.4) + shoulderOffset,
       y: primary.y + 3.5 + dy * reach * (dy > 0 ? .28 : .64),
     };
     if (!armed) {
@@ -193,6 +215,16 @@ const Grip = (() => {
       c.restore();
     }
     const tip = point(...model.tip, 0, slide);
+    if (!pistol) {
+      const coil = point(.65, .33);
+      const power = Math.min(1, (e.recoil || 0) / .22);
+      const glow = c.createRadialGradient(coil.x, coil.y, .3, coil.x, coil.y, 5.8 + power * 2);
+      glow.addColorStop(0, model.row === 2 ? '#fff1ffcf' : '#d5fffbc7');
+      glow.addColorStop(.48, model.row === 2 ? '#db7fff65' : '#35ffeb61');
+      glow.addColorStop(1, '#ffffff00');
+      c.fillStyle = glow;
+      c.fillRect(coil.x - 8, coil.y - 8, 16, 16);
+    }
     if (pistol && sn > .18) {
       // The dark inset at the end of the cream enamel barrel faces the viewer.
       c.fillStyle = '#73513d';

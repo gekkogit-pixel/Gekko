@@ -238,8 +238,16 @@
   let rarePractice = training && !duel && params.get('teste') === 'raro';
   let ready = false;
   const journeyLabel = () => (duo ? 'Jornada Dupla' : 'Jornada Solo');
+  // Keep the live map preview for training, later sectors and slow image loads.
+  let showingCover = false;
+  function updateCover() {
+    showingCover = !training && selected === 0 && !!el('cover').naturalWidth;
+    el('home').classList.toggle('illustrated', showingCover);
+  }
+  el('cover').addEventListener('load', updateCover);
   function showSelected() {
     const sector = Campaign.sectors[selected];
+    updateCover();
     Arena.setSector(selected);
     el('arenaLabel').textContent =
       'FASE ' + waveNumber(selected + 1) + ' / ' + sector.name.toUpperCase();
@@ -264,8 +272,8 @@
     document.querySelector('#home p').textContent = selected
       ? sector.name + '. ' + sector.hint
       : duo
-        ? 'Cubram os dois portões. A dupla enfrenta hordas maiores e divide o ouro, os equipamentos e as melhorias desta jornada.'
-        : 'Restaure os dez setores e invista o ouro na oficina. Suas fases, melhorias e equipamentos ficam salvos na jornada Solo.';
+        ? 'Defendam os portões juntos. A horda é maior e o ouro é da equipe.'
+        : 'Sobreviva a dez ondas e derrote o Dínamo para reativar a subestação.';
     if (rarePractice)
       document.querySelector('#home p').textContent =
         'Treino de caça · ' +
@@ -2372,7 +2380,7 @@
         game.pendingKills = null;
       }
     } else if (state === 'home') clock += dt;
-    Arena.render(game, clock);
+    if (state !== 'home' || !showingCover) Arena.render(game, clock);
     requestAnimationFrame(tick);
   }
   if (touchDevice && !waveThreeTest) el('duo').textContent = 'Dupla no teclado';

@@ -32,12 +32,15 @@ const Arena = (() => {
   surface.src = 'piso-esmaltado.webp';
   machinery.src = 'maquinas-esmaltadas.webp';
 
+  // Paint the bridge ends beyond the camera bounds so they fade into the plant.
+  const apron = 64;
   function buildRoom(view, sector) {
     const scene = document.createElement('canvas');
-    scene.width = view.width * 2;
-    scene.height = view.height * 2;
+    scene.width = (view.width + 2 * apron) * 2;
+    scene.height = (view.height + 2 * apron) * 2;
     const bg = scene.getContext('2d');
     bg.scale(2, 2);
+    bg.translate(apron, apron);
     bg.lineJoin = bg.lineCap = 'round';
     Station.underworks(bg, view);
     Station.deck(bg, view, surface, sector);
@@ -93,8 +96,12 @@ const Arena = (() => {
     c.save();
     c.globalCompositeOperation = 'source-atop';
     c.lineCap = 'round';
-    c.strokeStyle = '#ffe579';
-    c.lineWidth = 11;
+    const stripe = c.createLinearGradient(0, 7, 0, 60);
+    stripe.addColorStop(0, '#fff7b4');
+    stripe.addColorStop(.6, '#ffdb6d');
+    stripe.addColorStop(1, '#ffb74091');
+    c.strokeStyle = stripe;
+    c.lineWidth = 9;
     c.beginPath();
     c.moveTo(profile ? 109 : 98, 10);
     c.quadraticCurveTo(profile ? 86 : 94, 23, profile ? 84 : 94, back ? 56 : 38);
@@ -107,13 +114,12 @@ const Arena = (() => {
       c.fill();
     }
     c.translate(208, 0);
-    // A broad cobalt shell and a raised turquoise lens read even with the welder facing away.
+    // Tint only the crown, preserving the cloth grain and the original goggle frame.
     const metal = c.createLinearGradient(55, 7, 118, 91);
-    metal.addColorStop(0, '#9ce8ef');
-    metal.addColorStop(0.35, '#448fc7');
-    metal.addColorStop(1, '#345782');
+    metal.addColorStop(0, '#6bcddff0');
+    metal.addColorStop(0.36, '#188cd8b3');
+    metal.addColorStop(1, '#1e599300');
     c.fillStyle = metal;
-    c.globalAlpha = 0.73;
     c.beginPath();
     c.moveTo(40, 63);
     c.bezierCurveTo(42, 24, 64, 4, 106, 5);
@@ -122,18 +128,31 @@ const Arena = (() => {
     c.closePath();
     c.fill();
     c.globalAlpha = 1;
-    c.strokeStyle = '#98f4ed';
-    c.lineWidth = 6;
+    c.strokeStyle = '#7aede6';
+    c.lineWidth = 4;
     c.beginPath();
     if (back) {
-      c.moveTo(45, 53);
-      c.quadraticCurveTo(95, 109, 153, 57);
+      c.moveTo(59, 57);
+      c.bezierCurveTo(68, 101, 138, 100, 151, 55);
+    } else if (view === 'front') {
+      c.moveTo(70, 40);
+      c.quadraticCurveTo(65, 15, 74, 14);
+      c.quadraticCurveTo(106, 10, 137, 15);
+      c.quadraticCurveTo(143, 17, 140, 31);
     } else {
-      c.moveTo(profile || diagonal ? 73 : 61, profile || diagonal ? 77 : 45);
-      c.quadraticCurveTo(94, profile || diagonal ? 37 : 42, 106, profile || diagonal ? 32 : 39);
-      c.lineTo(profile || diagonal ? 150 : 134, profile || diagonal ? 19 : 35);
+      c.moveTo(diagonal ? 87 : 76, diagonal ? 76 : 89);
+      c.lineTo(diagonal ? 113 : 106, diagonal ? 32 : 51);
     }
     c.stroke();
+    if (!back && view !== 'rearDiagonal') {
+      // Catchlights on the glass match the amber headlamp.
+      const x = view === 'front' ? 106 : 141;
+      const glass = c.createRadialGradient(x, 24, 1, x, 24, 32);
+      glass.addColorStop(0, '#9afff6ab');
+      glass.addColorStop(1, '#8bffe900');
+      c.fillStyle = glass;
+      c.fillRect(x - 32, 0, 64, 57);
+    }
     if (!armed) for (const x of profile ? [102] : [68, 138]) {
       c.fillStyle = '#54c7da';
       c.beginPath();
@@ -142,6 +161,27 @@ const Arena = (() => {
     }
     c.restore();
   }
+  // Bake the edge light into each cell once. It follows the walking rig without
+  // adding a filter pass over the arena or tinting enemies on the same sheet.
+  function rimLight(ink) {
+    const mask = document.createElement('canvas');
+    mask.width = 416;
+    mask.height = 224;
+    const light = mask.getContext('2d');
+    light.drawImage(ink.canvas, 0, 0);
+    light.globalCompositeOperation = 'source-in';
+    light.fillStyle = '#ffde83';
+    light.fillRect(0, 0, 416, 224);
+    light.globalCompositeOperation = 'source-atop';
+    light.fillStyle = '#7bf8f4';
+    light.fillRect(208, 0, 208, 224);
+    ink.save();
+    ink.globalCompositeOperation = 'destination-over';
+    ink.globalAlpha = .72;
+    for (const [x, y] of [[-5, -2], [5, -2], [0, -5], [0, 3]])
+      ink.drawImage(mask, x, y);
+    ink.restore();
+  }
   function preparePose(image, row, rigs, uniformView, armed = false) {
     const base = document.createElement('canvas');
     base.width = image.naturalWidth;
@@ -149,6 +189,7 @@ const Arena = (() => {
     const ink = base.getContext('2d');
     ink.drawImage(image, 0, row * 224, base.width, 224, 0, 0, base.width, 224);
     if (uniformView) workwear(ink, uniformView, armed);
+    if (armed) rimLight(ink);
     const hit = document.createElement('canvas');
     hit.width = base.width;
     hit.height = 224;
@@ -506,7 +547,16 @@ const Arena = (() => {
       c.globalAlpha *= 1 - flight * 0.38;
     }
     if (hero || e.hp > 0) {
-      c.fillStyle = '#14272d55';
+      if (hero && !down) {
+        c.fillStyle = e.index ? '#0b5466a8' : '#8c4c19a8';
+        c.strokeStyle = e.index ? '#83fffa' : '#ffde84';
+        c.lineWidth = 1.15;
+        c.beginPath();
+        c.ellipse(p.x, p.y - .25, 11.4, 4.5, 0, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+      }
+      c.fillStyle = '#0b202a63';
       c.beginPath();
       c.ellipse(p.x + 1, p.y + 0.7, shadowRadius, 4, 0, 0, Math.PI * 2);
       c.fill();
@@ -749,12 +799,12 @@ const Arena = (() => {
     for (const p of players) {
       const point = project(p.x, p.y);
       const height = 44 * spriteScale * (p.hp ? 1 : 0.72);
-      const color = p.index ? '#a8edf2' : '#ffce83';
+      const color = p.index ? '#87f6fa' : '#ffcf69';
       const name = playing && players.length > 1 ? 'P' + (p.index + 1) : '';
       const tag = p.hp ? name : (name + ' SOS').trim();
-      const labelWidth = tag ? tag.length * 4.4 + 3 : 0;
-      const width = playing ? labelWidth + p.maxHp * 5 + 4 : 6;
-      const h = tag ? 10 : 6.5;
+      const labelWidth = tag ? tag.length * 5.5 + 5 : 0;
+      const width = playing ? labelWidth + p.maxHp * 5 + 6 : 6;
+      const h = tag ? 12 : 8;
       const x = Math.max(
         minX + (width * unit) / 2 + unit,
         Math.min(maxX - (width * unit) / 2 - unit, point.x),
@@ -787,35 +837,35 @@ const Arena = (() => {
       ctx.fill();
       ctx.stroke();
       if (playing) {
-        ctx.fillStyle = '#203330';
+        ctx.fillStyle = '#0d2227';
         ctx.beginPath();
-        ctx.roundRect(-width / 2, 0, width, h, 2.1);
+        ctx.roundRect(-width / 2, 0, width, h, h * .4);
         ctx.fill();
-        ctx.strokeStyle = '#9aa999';
+        ctx.strokeStyle = color;
         ctx.stroke();
         if (tag) {
           ctx.fillStyle = color;
-          ctx.font = 'bold 7px monospace';
+          ctx.font = 'bold 9px monospace';
           ctx.textBaseline = 'middle';
-          ctx.fillText(tag, -width / 2 + 2, h / 2 + 0.5);
+          ctx.fillText(tag, -width / 2 + 4, h / 2 + 0.5);
         }
         for (let i = 0; i < p.maxHp; i++) {
-          const x = -width / 2 + 2.5 + labelWidth + i * 5;
-          const y = (h - 3.6) / 2;
+          const x = -width / 2 + 3.5 + labelWidth + i * 5;
+          const y = (h - 4.5) / 2;
           const cap = Math.min(1, p.maxHp - i),
             full = Math.max(0, Math.min(cap, p.hp - i));
           ctx.fillStyle = '#52615c';
-          ctx.fillRect(x, y, cap * 4, 3.6);
+          ctx.fillRect(x, y, cap * 4, 4.5);
           ctx.fillStyle = p.hp <= 1 ? '#ff8e76' : color;
-          ctx.fillRect(x, y, full * 4, 3.6);
+          ctx.fillRect(x, y, full * 4, 4.5);
           const age = t - (p.segmentChangedAt?.[i] ?? -Infinity);
           if (age >= 0 && age < 0.65) {
             const healed = p.segmentHealed[i];
             ctx.globalAlpha = motion.matches ? 1 : Math.min(1, (0.65 - age) / 0.25);
             ctx.fillStyle = healed ? '#65ed9e' : '#ff746a';
-            ctx.fillRect(x, y, cap * 4, 3.6);
+            ctx.fillRect(x, y, cap * 4, 4.5);
             ctx.fillStyle = healed ? '#d4ffe1' : '#ad4849';
-            ctx.fillRect(x, healed ? y : y + 2.6, cap * 4, 1);
+            ctx.fillRect(x, healed ? y : y + 3.5, cap * 4, 1);
             ctx.globalAlpha = 1;
           }
         }
@@ -1359,6 +1409,10 @@ const Arena = (() => {
   }
   const backdrop = document.createElement('canvas');
   let backdropSector = -1;
+  const sublevel = new Image();
+  const surroundings = new Image();
+  sublevel.onload = surroundings.onload = () => { backdropSector = -1; };
+  sublevel.src = 'subsolo.webp';
   function resize() {
     viewport = canvas.getBoundingClientRect();
     const density = Math.min(
@@ -1389,7 +1443,27 @@ const Arena = (() => {
     haze.addColorStop(1, sector.index ? '#1c2834' : '#14282e');
     grid.fillStyle = haze;
     grid.fillRect(0, 0, backdrop.width, backdrop.height);
-    if (sector.index) Station.surroundings(grid, backdrop.width, backdrop.height, sector);
+    if (sector.index && !surroundings.src) surroundings.src = 'arredores.webp';
+    const image = sector.index ? surroundings : sublevel;
+    if (image.naturalWidth) {
+      // Each of the nine later sectors occupies one cell of the painted atlas.
+      // Inset the crop so filtering never picks up the neighbouring sector.
+      const count = sector.index ? 3 : 1;
+      const cell = Math.max(0, sector.index - 1);
+      const sw = image.naturalWidth / count, sh = image.naturalHeight / count;
+      const sx = (cell % count) * sw, sy = Math.floor(cell / count) * sh;
+      grid.save();
+      const w = Math.max(backdrop.width, backdrop.height);
+      const h = Math.min(backdrop.width, backdrop.height);
+      grid.translate(backdrop.width / 2, backdrop.height / 2);
+      if (backdrop.height > backdrop.width) grid.rotate(Math.PI / 2);
+      const span = Math.max(h, w * .54);
+      grid.globalAlpha = sector.index ? .78 : .91;
+      grid.drawImage(image, sx + 3, sy + 3, sw - 6, sh - 6, -w / 2, -span / 2, w, span);
+      grid.restore();
+    } else if (sector.index) {
+      Station.surroundings(grid, backdrop.width, backdrop.height, sector);
+    }
     backdropSector = sector.index;
   }
   new ResizeObserver(resize).observe(canvas);
@@ -1436,7 +1510,7 @@ const Arena = (() => {
       camera.scene = buildRoom(camera, sector);
       camera.sceneSector = sector.index;
     }
-    ctx.drawImage(camera.scene, 0, 0, camera.width, camera.height);
+    ctx.drawImage(camera.scene, -apron, -apron, camera.scene.width / 2, camera.scene.height / 2);
     if (state?.boss?.hp > 0 && state.boss.stage === 3) {
       ctx.fillStyle = '#11243464';
       ctx.fillRect(-left / scale, -top / scale, w / scale, h / scale);
@@ -1494,9 +1568,10 @@ const Arena = (() => {
       else GuardianArt.objective(ctx, camera, state.boss, t, motion.matches);
     }
     if (state) Station.attackZones(ctx, camera, state.enemies, motion.matches);
-    const actors = world.enemies
-      .concat(world.players)
-      .sort((a, b) => a.y - b.y);
+    // Give operators one tile of visual priority in a crush. Positions and
+    // collisions stay on the simulation plane.
+    const depth = (actor) => actor.y + (actor.index === undefined ? 0 : 1);
+    const actors = world.enemies.concat(world.players).sort((a, b) => depth(a) - depth(b));
     for (const e of actors) {
       if (e.index !== undefined) character(ctx, e, true, t);
       else {
@@ -1525,14 +1600,15 @@ const Arena = (() => {
     const origin = project(0, 0);
     for (const [i, outfit] of outfits.entries()) {
       c.save();
-      c.translate(canvas.width * ((i + 0.5) / outfits.length), canvas.height - 15);
+      const padding = outfits.length > 1 ? 32 : 16;
+      c.translate(canvas.width * ((i + 0.5) / outfits.length), canvas.height - padding);
       if (outfits.length > 1) {
         c.fillStyle = i ? '#a8edf2' : '#ffce83';
         c.font = 'bold 16px system-ui';
         c.textAlign = 'center';
-        c.fillText('P' + (i + 1), 0, 13);
+        c.fillText('P' + (i + 1), 0, 30);
       }
-      const zoom = (canvas.height - 26) / 39;
+      const zoom = (canvas.height - padding - 10) / 39;
       c.scale(zoom, zoom);
       c.translate(-origin.x, -origin.y);
       character(

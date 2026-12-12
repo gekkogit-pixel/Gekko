@@ -163,6 +163,9 @@ const Station = (() => {
     c.save();
     c.translate(0, depth);
     floorSpace(c, view);
+    c.shadowColor = '#020f13df';
+    c.shadowOffsetY = 18;
+    c.shadowBlur = 32;
     rounded(c, -9, -9, width + 18, height + 18, 20, '#273b3a');
     c.restore();
     c.save();
@@ -185,6 +188,40 @@ const Station = (() => {
     c.fillRect(0, 0, width, height);
     if (floor.naturalWidth) c.drawImage(floor, 0, 0, width, height);
     if (sector?.index) sectorFloor(c, sector);
+    else {
+      // Recessed perimeter panels. Keep the central area clear for the horde.
+      for (const flip of [false, true]) {
+        c.save();
+        if (flip) {
+          c.translate(width, height);
+          c.rotate(Math.PI);
+        }
+        for (const x of [88, 151, 279, 352]) {
+          line(c, [[x, 0], [x, 11]], '#29494666', 1.4);
+          line(c, [[x + 1, 0], [x + 1, 11]], '#fff2c873', .8);
+          for (const offset of [-5, 5]) {
+            disc(c, x + offset, 6, 1.6, '#30535b');
+            disc(c, x + offset, 5.7, 1, '#bda37b');
+          }
+        }
+        for (const y of [62, 103, 216, 260]) {
+          line(c, [[0, y], [10, y]], '#29494677', 1.4);
+          line(c, [[0, y + 1], [10, y + 1]], '#fff2c875', .8);
+        }
+        c.restore();
+      }
+      const light = enamel(c, 0, 0, width, height, '#ffb35733', '#80e0c209', '#0862794a');
+      c.fillStyle = light;
+      c.fillRect(0, 0, width, height);
+    }
+
+    c.save();
+    c.shadowColor = '#061e24c9';
+    c.shadowBlur = 32;
+    c.strokeStyle = '#173a4099';
+    c.lineWidth = 8;
+    c.strokeRect(-3, -3, width + 6, height + 6);
+    c.restore();
 
     const safety = new Path2D();
     safety.roundRect(13, 13, width - 26, height - 26, 17);
@@ -225,16 +262,19 @@ const Station = (() => {
     }
 
     const { x, y, r } = rotor;
-    disc(c, x, y + 2, r + 8, '#536c64');
+    lamp(c, x, y + 3, r + 18, '#0b2c3bd4');
+    disc(c, x, y + 2, r + 8, '#3a5250');
     disc(c, x, y, r + 8, enamel(c, x - r, y - r, x + r, y + r, '#eed7a3', '#b79464', '#806b4f'));
     disc(c, x, y, r + 5, enamel(c, x - r, y - r, x + r, y + r, '#6f928d', '#46645f', '#344e50'));
     disc(c, x, y, r, '#294347');
     for (let i = 0; i < 8; i++) {
       const angle = (i * Math.PI) / 4;
-      disc(c, x + Math.cos(angle) * (r + 5), y + Math.sin(angle) * (r + 5), 1.2, '#dbcdad');
+      const bx = x + Math.cos(angle) * (r + 5), by = y + Math.sin(angle) * (r + 5);
+      disc(c, bx, by + .45, 1.65, '#533924');
+      disc(c, bx, by, 1.25, '#ffe1ab');
     }
-    lamp(c, 37, 40, 94, '#ffd39e40');
-    lamp(c, width - 45, height - 20, 105, '#a4e4ce35');
+    lamp(c, 37, 40, 110, '#ffce8652');
+    lamp(c, width - 45, height - 20, 105, '#7efbe54c');
     c.restore();
 
     const pipe = new Path2D();
@@ -254,15 +294,15 @@ const Station = (() => {
     floorSpace(c, view);
     // Service bridges and cable runs connect the isolated combat floor to the plant.
     for (const [x, y, angle] of [
-      [-9, 150, Math.PI],
-      [222, -12, -Math.PI / 2],
+      [-9, 144, Math.PI],
+      [209, -10, -Math.PI / 2],
       [width + 8, 156, 0],
-      [211, height + 12, Math.PI / 2],
+      [209, height + 10, Math.PI / 2],
     ]) {
       c.save();
       c.translate(x, y);
       c.rotate(angle);
-      c.fillStyle = '#152a33';
+      c.fillStyle = enamel(c, 0, -31, 0, 31, '#305158', '#162e32', '#071d24');
       c.fillRect(0, -31, 93, 62);
       for (let n = 1; n < 92; n += 6)
         line(
@@ -271,8 +311,8 @@ const Station = (() => {
             [n, -26],
             [n, 26],
           ],
-          '#304952',
-          2,
+          '#486061',
+          1.4,
         );
       for (const edge of [-30, 30]) {
         line(
@@ -281,22 +321,29 @@ const Station = (() => {
             [0, edge],
             [93, edge],
           ],
-          '#4d6365',
-          3,
+          '#886443',
+          3.5,
         );
         for (let n = 9; n < 93; n += 22) {
-          c.fillStyle = '#839186';
-          c.fillRect(n, edge - 2, 3, 4);
+          rounded(c, n, edge - 2.6, 4, 5.2, 1.2, '#c39763');
         }
+        lamp(c, 22, edge, 13, '#ffae41bf');
+        rounded(c, 19, edge - 1.6, 6, 3.2, 1.4, '#ffe5a0');
       }
+      const fade = c.createLinearGradient(16, 0, 93, 0);
+      fade.addColorStop(0, '#0000');
+      fade.addColorStop(1, '#000');
+      c.globalCompositeOperation = 'destination-out';
+      c.fillStyle = fade;
+      c.fillRect(15, -36, 82, 72);
       c.restore();
     }
     for (const y of [-34, height + 36]) {
       line(
         c,
         [
-          [-45, y],
-          [width + 50, y],
+          [-30, y],
+          [width + 30, y],
         ],
         '#15252d',
         11,
@@ -304,8 +351,8 @@ const Station = (() => {
       line(
         c,
         [
-          [-45, y - 1],
-          [width + 50, y - 1],
+          [-30, y - 1],
+          [width + 30, y - 1],
         ],
         '#344b53',
         6,
@@ -313,13 +360,15 @@ const Station = (() => {
       line(
         c,
         [
-          [-45, y - 3],
-          [width + 50, y - 3],
+          [-30, y - 3],
+          [width + 30, y - 3],
         ],
         '#5c7374',
         1,
       );
-      for (let n = -26; n < width + 40; n += 29)
+      for (const end of [-31, width + 28])
+        rounded(c, end, y - 7, 6, 14, 2, '#967451');
+      for (let n = -26; n < width + 28; n += 29)
         line(
           c,
           [

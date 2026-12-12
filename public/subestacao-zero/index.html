@@ -6,7 +6,8 @@
     <meta name="theme-color" content="#111817" />
     <title>Subestação Zero · Arcade</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=visao-de-cima" />
+    <link rel="stylesheet" href="style.css?v=turno-zero" />
+    <link rel="preload" as="image" href="turno-zero.webp" fetchpriority="high" />
     <link rel="preload" as="image" href="turma-chibi.webp?v=1" />
     <link rel="preload" as="image" href="poses-direcionais.webp" />
     <link rel="preload" as="image" href="operadores-em-mira.webp" />
@@ -20,14 +21,14 @@
     <script defer src="guardians.js?v=jornadas"></script>
     <script defer src="bestiary.js?v=tesouro"></script>
     <script defer src="guardian-art.js?v=impactos"></script>
-    <script defer src="station.js?v=campanha"></script>
+    <script defer src="station.js?v=turno-zero"></script>
     <script defer src="transformador.js?v=impactos"></script>
     <script defer src="wardrobe.js?v=empunhadura"></script>
-    <script defer src="grip.js?v=empunhadura"></script>
+    <script defer src="grip.js?v=turno-zero"></script>
     <script defer src="quedas/frames.js"></script>
-    <script defer src="scene.js?v=empunhadura"></script>
+    <script defer src="scene.js?v=turno-zero"></script>
     <script defer src="encounters.js?v=jornadas"></script>
-    <script defer src="game.js?v=quedas-e-moedas"></script>
+    <script defer src="game.js?v=turno-zero"></script>
   </head>
   <body>
     <main id="cabinet">
@@ -49,9 +50,12 @@
             <canvas id="arena" aria-label="Subestação Zero · vista de cima" role="img"></canvas>
           </div>
           <div id="home">
+            <img id="cover" src="turno-zero.webp" alt="" fetchpriority="high" />
             <div class="intro">
               <span class="kicker" aria-live="polite"><i></i> Sobrevivência arcade</span>
-              <h1>SUBESTAÇÃO<br /><strong>ZERO</strong></h1>
+              <h1>SUBESTAÇÃO<br /><strong>ZERO<svg viewBox="0 0 52 76" aria-hidden="true">
+                <path d="M26 2H51L32 30H49L5 75L18 42H2Z" />
+              </svg></strong></h1>
               <p>
                 Sobreviva a dez ondas. Cada setor tem um minichefe na sexta e um guardião na décima.
                 Entre as ondas, aprimore a pistola ou equipe o emissor de choque para desbloquear a
@@ -63,10 +67,22 @@
               </div>
               <button class="primary" id="start"><span class="play"></span> Iniciar partida</button>
               <nav class="base-links" aria-label="Base da equipe">
-                <button id="map">Mapa de fases</button
-                ><button id="garage">Oficina · <b id="wallet">0</b> ouro</button>
-                <button id="inventory">Equipamentos</button>
-                <button id="bestiary">Bestiário</button>
+                <button id="map">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3ZM9 3v15m6-12v15"/></svg>
+                  Mapa de fases
+                </button>
+                <button id="garage">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5.5 16 10l-3-3 4-4a6 6 0 0 0-7.5 7.5L3 17a2.8 2.8 0 0 0 4 4l6.5-6.5A6 6 0 0 0 20 5.5Z"/></svg>
+                  <span>Oficina · <b id="wallet">0</b> ouro</span>
+                </button>
+                <button id="inventory">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5V2h6v3M4 19v-8a8 6 0 0 1 16 0v8q0 2-2 2H6q-2 0-2-2Zm4 2v-7h8v7M10 10h4"/></svg>
+                  Equipamentos
+                </button>
+                <button id="bestiary">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 4v15q5-1 10 2 5-3 10-2V4q-5-1-10 2v15M6 9l2 .5M6 13l2 .5M16 9.5l2-.5"/></svg>
+                  Bestiário
+                </button>
               </nav>
             </div>
           </div>
