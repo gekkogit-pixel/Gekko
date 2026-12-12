@@ -191,11 +191,6 @@ const Arena = (() => {
     const ink = base.getContext('2d');
     ink.drawImage(image, 0, row * 224, base.width, 224, 0, 0, base.width, 224);
     if (uniformView) workwear(ink, uniformView, armed);
-    if (uniformView && !armed) CastArt.helmet(ink, uniformView, true);
-    if (image === eliteAtlas) {
-      const views = ['front','frontDiagonal','side','rearDiagonal','back','front'];
-      CastArt.helmet(ink, views[row], false);
-    }
     CastArt.paint(ink, base.width / 208);
     if (armed) rimLight(ink);
     const hit = document.createElement('canvas');
@@ -229,6 +224,21 @@ const Arena = (() => {
     window.dispatchEvent(new Event('uniformart'));
   };
   turns.src = 'poses-direcionais.webp';
+  // Each row is a complete character with the accessories in the painting.
+  // Columns turn from front to back. Align each leg split with its boot seam.
+  const crewRigs = {
+    front:         { column: 0, split: 106, hip: 176, knee: 191, ankle: 201 },
+    frontDiagonal: { column: 1, split: 98,  hip: 169, knee: 187, ankle: 200 },
+    side:          { column: 2, split: 122, hip: 176, knee: 190, ankle: 201 },
+    rearDiagonal:  { column: 3, split: 106, hip: 176, knee: 190, ankle: 201 },
+    back:          { column: 4, split: 104, hip: 175, knee: 190, ankle: 201 },
+  };
+  const crew = [];
+  const crewAtlas = new Image();
+  crewAtlas.onload = () => {
+    for (let row = 0; row < 3; row++) crew[row + 1] = preparePose(crewAtlas, row, crewRigs);
+  };
+  crewAtlas.src = 'turma-infectada.webp';
   const armedBodies = {};
   const operators = new Image();
   operators.onload = () => {
@@ -344,7 +354,7 @@ const Arena = (() => {
     c.restore();
   }
   function drawLeg(c, atlas, rig, frame, near, phase, drive, dx, dy, hipY) {
-    const sx = atlas.width === 208 ? 0 : frame * 208;
+    const sx = (rig.column ?? frame) * 208;
     const left = near ? 0 : rig.split,
       w = near ? rig.split : 208 - rig.split;
     const swing = Math.max(0, -Math.sin(phase)) * drive;
@@ -504,13 +514,15 @@ const Arena = (() => {
     if (boss && Transformer.draw(c, camera, e, viewName, facing, motion.matches)) return;
     const elite = (ram || boss) && eliteBodies[viewName];
     const brace = e.attack?.phase === 'windup' && viewName === 'front';
+    const worker = !hero && e.kind === 'worker';
+    const costume = worker && crew[e.styleIndex];
     const pose =
-      animal ||
+      costume || animal ||
       (elite ? (brace ? eliteBodies.brace : elite) : (bodies[viewName] ?? bodies.frontDiagonal));
     const height = hero ? 44 * spriteScale : infectedHeight(e),
       scale = height / 224;
     const frame = animal ? Number(roller) : elite ? Number(boss) : hero ? e.index : e.heavy ? 3 : 2,
-      rig = pose.rigs[frame];
+      rig = pose.rigs[costume ? viewName : frame];
     const down = hero && e.hp === 0,
       still = motion.matches || down;
     const drive = still ? 0 : (e.walkBlend ?? 0);
@@ -604,8 +616,7 @@ const Arena = (() => {
     };
     if (grip && behind) Grip.draw(c, e, p, grip, paintTool);
     const shotAge = t - e.pistolImpact?.at;
-    const worker = !hero && e.kind === 'worker';
-    const artwork = worker ? CastArt.worker(pose, viewName, e.styleIndex) : armed || pose;
+    const artwork = armed || pose;
     const source = e.hit > 0.085 || (shotAge >= 0 && shotAge < 0.055) ? artwork.hit : artwork.base;
     c.translate(p.x, p.y - flight * 6.4);
     c.scale(facing * scale * (1 - stretch * 0.45), scale * (down ? 0.72 : 1 + stretch));
@@ -621,8 +632,8 @@ const Arena = (() => {
       const hipY = bob / scale;
       drawLeg(c, source, rig, frame, false, gait + Math.PI, drive, dx, dy, hipY);
       drawLeg(c, source, rig, frame, true, gait, drive, dx, dy, hipY);
-      c.drawImage(source, source.width === 208 ? 0 : frame * 208, 0, 208, rig.hip + 1, 0, hipY, 208, rig.hip + 1);
-      if (hero || worker) CastArt.expression(c, e, viewName, hero, t, still, hipY);
+      c.drawImage(source, (rig.column ?? frame) * 208, 0, 208, rig.hip + 1, 0, hipY, 208, rig.hip + 1);
+      if (hero || worker) CastArt.expression(c, e, viewName, hero, t, still, hipY, !!costume);
       if (runner && animal) runnerScarf(c, viewName, gait, drive, hipY);
     }
     if (hero) {
@@ -704,6 +715,7 @@ const Arena = (() => {
     let kind = e.kind || (e.heavy ? 'heavy' : 'worker');
     if (e.kind === 'rare') kind = 'rare-' + e.habitat;
     else if (e.sector) kind = (e.major ? 'major-' : 'mini-') + (e.sector - 1);
+    else if (kind === 'worker' && crew[e.styleIndex]) kind += '-' + e.styleIndex;
     if (!FallFrames[kind]) return null;
     if (!fallSheets.has(kind)) {
       const image = new Image();
@@ -714,9 +726,7 @@ const Arena = (() => {
   }
   function fallen(c, b, t) {
     const e = b.target;
-    let sheet = fallSheet(e);
-    if (e.kind === 'worker' && sheet?.image.naturalWidth)
-      sheet = CastArt.worker(sheet, null, e.styleIndex);
+    const sheet = fallSheet(e);
     const u = Math.max(0, b.age / b.duration);
     const hit = e.finalImpact;
     const dx = hit?.dx || 0, dy = hit?.dy || 0;
@@ -1394,6 +1404,8 @@ const Arena = (() => {
       y,
       hp: 5,
       phase: i,
+      kind: i === 3 ? 'heavy' : 'worker',
+      styleIndex: i % 4,
       heavy: i === 3,
       headingX: -1,
       headingY: 0.35,
