@@ -186,8 +186,16 @@ const Station = (() => {
     c.clip();
     c.fillStyle = enamel(c, 0, 0, width, height, '#b8c5ae', '#92aaa0', '#6e8d88');
     c.fillRect(0, 0, width, height);
-    if (floor.naturalWidth) c.drawImage(floor, 0, 0, width, height);
-    if (sector?.index) sectorFloor(c, sector);
+    const index = sector.index;
+    if (floor.naturalWidth) {
+      const cols = index < 6 ? 3 : 2, cell = index < 6 ? index : index - 6;
+      const sw = floor.naturalWidth / cols, sh = floor.naturalHeight / 2;
+      c.drawImage(floor, (cell % cols) * sw + 4, Math.floor(cell / cols) * sh + 4,
+        sw - 8, sh - 8, 0, 0, width, height);
+      c.fillStyle = index >= 6 ? '#eef5ed1a' : '#0a32412b';
+      c.fillRect(0, 0, width, height);
+    } else if (index) sectorFloor(c, sector);
+    if (index) lamp(c, 45, 6, 110, sector.light + '40');
     else {
       // Recessed perimeter panels. Keep the central area clear for the horde.
       for (const flip of [false, true]) {
@@ -710,9 +718,10 @@ const Station = (() => {
     c.save();
     c.translate(rotor.x, rotor.y);
     c.rotate(time * (0.52 + phase * 0.16));
+    const blade = enamel(c, -24, -25, 22, 28, '#98c0ad', '#466b6b', '#1e3c44');
     for (let i = 0; i < 8; i++) {
       c.rotate(Math.PI / 4);
-      c.fillStyle = '#476a6b';
+      c.fillStyle = blade;
       c.beginPath();
       c.moveTo(5, 0);
       c.quadraticCurveTo(12, -7, 29, -6);
@@ -721,8 +730,10 @@ const Station = (() => {
       c.fill();
     }
     c.restore();
-    disc(c, rotor.x, rotor.y, 8, '#65817b');
-    disc(c, rotor.x, rotor.y, 4, '#254751');
+    disc(c, rotor.x, rotor.y, 8, '#a78c58');
+    disc(c, rotor.x, rotor.y, 6, '#334850');
+    disc(c, rotor.x, rotor.y, 3, boss ? '#ff9250' : '#a7ffec');
+    StageArt.light(c, boss ? 'hot' : 'ice', rotor.x, rotor.y, 15, 15, .42);
     c.save();
     c.beginPath();
     c.arc(rotor.x, rotor.y, 32, 0, Math.PI * 2);

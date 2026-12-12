@@ -6,13 +6,13 @@
     <meta name="theme-color" content="#111817" />
     <title>Subestação Zero · Arcade</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=turno-zero" />
+    <link rel="stylesheet" href="style.css?v=oficina-viva" />
     <link rel="preload" as="image" href="turno-zero.webp" fetchpriority="high" />
     <link rel="preload" as="image" href="turma-chibi.webp?v=1" />
     <link rel="preload" as="image" href="poses-direcionais.webp" />
     <link rel="preload" as="image" href="operadores-em-mira.webp" />
     <link rel="preload" as="image" href="armas-em-mira.webp" />
-    <link rel="preload" as="image" href="piso-esmaltado.webp" />
+    <link rel="preload" as="image" href="pisos-setores-a.webp" />
     <link rel="preload" as="image" href="maquinas-esmaltadas.webp" />
     <script defer src="balance.js?v=jornadas"></script>
     <script defer src="equipment.js?v=uniformes"></script>
@@ -21,14 +21,16 @@
     <script defer src="guardians.js?v=jornadas"></script>
     <script defer src="bestiary.js?v=tesouro"></script>
     <script defer src="guardian-art.js?v=impactos"></script>
-    <script defer src="station.js?v=turno-zero"></script>
+    <script defer src="stage-art.js?v=oficina-viva"></script>
+    <script defer src="cast-art.js?v=oficina-viva"></script>
+    <script defer src="station.js?v=oficina-viva"></script>
     <script defer src="transformador.js?v=impactos"></script>
     <script defer src="wardrobe.js?v=empunhadura"></script>
     <script defer src="grip.js?v=turno-zero"></script>
     <script defer src="quedas/frames.js"></script>
-    <script defer src="scene.js?v=turno-zero"></script>
+    <script defer src="scene.js?v=oficina-viva"></script>
     <script defer src="encounters.js?v=jornadas"></script>
-    <script defer src="game.js?v=turno-zero"></script>
+    <script defer src="game.js?v=oficina-viva"></script>
   </head>
   <body>
     <main id="cabinet">
@@ -96,6 +98,9 @@
             <span id="bossObjective" aria-live="polite"></span>
           </div>
           <output id="notice" aria-live="polite"></output>
+          <div id="arrival" hidden aria-hidden="true">
+            <span><small></small><strong></strong></span>
+          </div>
           <div class="touchpad" id="touch" hidden>
             <div id="stick" aria-label="Direcional"><i></i></div>
             <div class="actions">

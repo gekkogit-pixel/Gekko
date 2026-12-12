@@ -83,6 +83,7 @@
     document.body.dataset.state = next;
     clearInput();
     el('home').hidden = next !== 'home';
+    el('arrival').hidden = next !== 'play' || !game?.bossArrival;
     el('arenaLabel').hidden = next !== 'home';
     el('liveHud').hidden = !game || next === 'home';
     el('pause').hidden = next !== 'play';
@@ -198,11 +199,15 @@
       const b = document.createElement('button'),
         strong = document.createElement('strong');
       strong.textContent = label;
-      if (art) {
+      if (state === 'garage' && art) {
+        b.classList.add('stat-card');
+        b.prepend(emblem(art));
+      } else if (art) {
         const image = new Image();
         image.src = 'equip-' + art + '.webp';
         image.alt = '';
         image.className = 'upgrade-art';
+        b.dataset.art = art;
         strong.prepend(image);
       }
       b.append(strong);
@@ -398,6 +403,22 @@
     } else icon.classList.add('station-icon');
     return icon;
   }
+  function guardianIcon(index, major) {
+    const icon = sectorIcon(index);
+    icon.classList.remove('station-icon');
+    icon.classList.add(major ? 'guardian-icon' : 'sentinel-icon');
+    if (!index) icon.classList.add('substation-duel');
+    return icon;
+  }
+  function emblem(key) {
+    const badge = document.createElement('span');
+    badge.className = 'emblem';
+    badge.setAttribute('aria-hidden', 'true');
+    const order = ['attack','move','life','damage','defense','weapon','helmet','armor','ring','necklace'];
+    const cell = order.indexOf(key);
+    badge.style.backgroundPosition = (cell % 5) * 25 + '% ' + (cell < 5 ? 0 : 100) + '%';
+    return badge;
+  }
   function sectorRoom(index) {
     const s = Campaign.sectors[index],
       unlocked = index <= Campaign.cleared(difficulty);
@@ -436,12 +457,8 @@
     const buttons = el('modalBtns').children;
     for (const major of [false, true]) {
       const button = buttons[buttons.length - (major ? 2 : 3)];
-      const icon = sectorIcon(index);
-      icon.classList.remove('station-icon');
-      icon.classList.add(major ? 'guardian-icon' : 'sentinel-icon');
-      if (!index) icon.classList.add('substation-duel');
       button.classList.add('duel-choice');
-      button.prepend(icon);
+      button.prepend(guardianIcon(index, major));
     }
   }
   let purchasing = false;
@@ -488,6 +505,7 @@
                 ' · ' +
                 price +
                 ' ouro',
+            key,
           ];
         }),
         ['Mapa de fases', mapRoom],
@@ -792,8 +810,12 @@
       const button = buttons[i];
       button.classList.add('gear-card');
       const item = Equipment.byId.get(entry.id);
-      button.prepend(Equipment.icon(entry.slot, Boolean(item?.rare)));
-      if (item) button.style.setProperty('--tier-color', Equipment.tiers[item.tier].color);
+      button.prepend(emblem(entry.slot));
+      if (item) {
+        button.style.setProperty('--tier-color', Equipment.tiers[item.tier].color);
+        button.dataset.tier = item.tier;
+        if (item.rare) button.classList.add('rare-model');
+      }
       if (item && worn[entry.slot] === item.id) button.classList.add('equipped');
       if (slot && !bag.owned[entry.id]) button.classList.add('undiscovered');
       if (entry.slot === focus) button.focus({ preventScroll: true });
@@ -1083,6 +1105,7 @@
   }
   function nextWave() {
     game.wave++;
+    game.floorMarks = [];
     game.bossRemaining = game.wave === waves.length;
     game.pending = Balance.waveCount(waves[game.wave - 1], game.sector, duo, game.rules);
     game.spawnIn = 1.05;
@@ -1340,6 +1363,14 @@
       }
     });
     game.bossArrival = kind;
+    const arrival = el('arrival');
+    const major = kind === 'dynamo';
+    arrival.querySelector('.sector-icon')?.remove();
+    arrival.prepend(guardianIcon(game.sector, major));
+    arrival.querySelector('small').textContent =
+      'Onda ' + waveNumber(game.wave) + (major ? ' · Guardião' : ' · Minichefe');
+    arrival.querySelector('strong').textContent = Guardians.title(game.sector, major);
+    arrival.hidden = false;
     if (kind === 'dynamo') game.pending = 1;
     game.gates = [gate];
     game.spawnIn = 1.6;
@@ -1480,6 +1511,7 @@
       game.gates = [];
       game.doorAge = 0;
       game.bossArrival = null;
+      el('arrival').hidden = true;
       hud();
       return;
     }
@@ -1508,6 +1540,7 @@
         x,
         y,
         kind,
+        styleIndex: (i + game.spawnGroup * 3 + game.sector + game.wave) % 4,
         cooldown: ram ? 0.22 : 0,
         hp: Math.round(health * game.rules.health),
         gait: Math.random() * 6,
@@ -2070,7 +2103,12 @@
       const e = game.enemies[i];
       if (e.hp <= 0) {
         burst(e.x, e.y, 'fall', e, null, Math.max(0, (e.finalImpact?.at ?? clock) - clock));
+        const fall = game.bursts[game.bursts.length - 1];
+        StageArt.mark(game, e, fall.seed);
         game.enemies.splice(i, 1);
+        if (!game.pending && !game.enemies.length && !game.bossRemaining) {
+          game.bursts.push({ kind: 'finale', x: e.x, y: e.y, age: fall.age, duration: .5, seed: fall.seed });
+        }
         game.kills++;
         if (!game.training) {
           const id = Bestiary.idFor(e, game);

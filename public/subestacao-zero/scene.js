@@ -20,16 +20,16 @@ const Arena = (() => {
     top = 0,
     viewport;
   const project = (x, y) => camera.project(x, y);
-  const surface = new Image();
+  const floors = [new Image(), new Image()];
   const machinery = new Image();
   const landmarks = new Image();
   let previewSector = 0;
   function refreshRooms() {
     camera.scene = null;
   }
-  surface.onload = machinery.onload = landmarks.onload = refreshRooms;
+  floors[0].onload = floors[1].onload = machinery.onload = landmarks.onload = refreshRooms;
   landmarks.src = 'setores.webp';
-  surface.src = 'piso-esmaltado.webp';
+  floors[0].src = 'pisos-setores-a.webp';
   machinery.src = 'maquinas-esmaltadas.webp';
 
   // Paint the bridge ends beyond the camera bounds so they fade into the plant.
@@ -43,7 +43,9 @@ const Arena = (() => {
     bg.translate(apron, apron);
     bg.lineJoin = bg.lineCap = 'round';
     Station.underworks(bg, view);
-    Station.deck(bg, view, surface, sector);
+    const floor = floors[sector.index < 6 ? 0 : 1];
+    if (!floor.src) floor.src = 'pisos-setores-b.webp';
+    Station.deck(bg, view, floor, sector);
     if (sector.index) Station.landmarks(bg, view, landmarks, sector.index);
     else Station.machines(bg, view, machinery);
     return scene;
@@ -189,6 +191,12 @@ const Arena = (() => {
     const ink = base.getContext('2d');
     ink.drawImage(image, 0, row * 224, base.width, 224, 0, 0, base.width, 224);
     if (uniformView) workwear(ink, uniformView, armed);
+    if (uniformView && !armed) CastArt.helmet(ink, uniformView, true);
+    if (image === eliteAtlas) {
+      const views = ['front','frontDiagonal','side','rearDiagonal','back','front'];
+      CastArt.helmet(ink, views[row], false);
+    }
+    CastArt.paint(ink, base.width / 208);
     if (armed) rimLight(ink);
     const hit = document.createElement('canvas');
     hit.width = base.width;
@@ -336,7 +344,7 @@ const Arena = (() => {
     c.restore();
   }
   function drawLeg(c, atlas, rig, frame, near, phase, drive, dx, dy, hipY) {
-    const sx = frame * 208;
+    const sx = atlas.width === 208 ? 0 : frame * 208;
     const left = near ? 0 : rig.split,
       w = near ? rig.split : 208 - rig.split;
     const swing = Math.max(0, -Math.sin(phase)) * drive;
@@ -596,7 +604,8 @@ const Arena = (() => {
     };
     if (grip && behind) Grip.draw(c, e, p, grip, paintTool);
     const shotAge = t - e.pistolImpact?.at;
-    const artwork = armed || pose;
+    const worker = !hero && e.kind === 'worker';
+    const artwork = worker ? CastArt.worker(pose, viewName, e.styleIndex) : armed || pose;
     const source = e.hit > 0.085 || (shotAge >= 0 && shotAge < 0.055) ? artwork.hit : artwork.base;
     c.translate(p.x, p.y - flight * 6.4);
     c.scale(facing * scale * (1 - stretch * 0.45), scale * (down ? 0.72 : 1 + stretch));
@@ -612,7 +621,8 @@ const Arena = (() => {
       const hipY = bob / scale;
       drawLeg(c, source, rig, frame, false, gait + Math.PI, drive, dx, dy, hipY);
       drawLeg(c, source, rig, frame, true, gait, drive, dx, dy, hipY);
-      c.drawImage(source, frame * 208, 0, 208, rig.hip + 1, 0, hipY, 208, rig.hip + 1);
+      c.drawImage(source, source.width === 208 ? 0 : frame * 208, 0, 208, rig.hip + 1, 0, hipY, 208, rig.hip + 1);
+      if (hero || worker) CastArt.expression(c, e, viewName, hero, t, still, hipY);
       if (runner && animal) runnerScarf(c, viewName, gait, drive, hipY);
     }
     if (hero) {
@@ -633,6 +643,25 @@ const Arena = (() => {
     }
     c.restore();
     if (grip && !behind) Grip.draw(c, e, p, grip, paintTool);
+    if (hero && !down) {
+      if (firing) {
+        const pistol = e.weapon.kind === 'pistol';
+        const power = Math.min(1, e.recoil / (pistol ? timing.pistolRecoil : timing.emitterRecoil));
+        const color = pistol ? 'amber' : e.weapon.kind === 'chain' ? 'violet' : 'ice';
+        StageArt.light(c, color, p.x + Math.cos(angle) * 5, p.y - height * .53,
+          14, 17, power ** 2 * (still ? .2 : .58));
+      }
+      if (e.outfit) {
+        const gear = e.outfit;
+        const tier = Math.max(gear.weapon?.tier || 0, gear.armor?.tier || 0, gear.helmet?.tier || 0,
+          gear.ring?.tier || 0, gear.necklace?.tier || 0);
+        if (tier >= 2) {
+          const glow = still ? .6 : .6 + Math.sin(3 * t + frame) * .27;
+          StageArt.star(c, p.x - 9, p.y - height * .76, (1.7 + tier * .38) * glow, Equipment.tiers[tier].color);
+          if (tier >= 5) StageArt.light(c, tier === 6 ? 'pink' : 'gold', p.x, p.y, 14, 4.5, .46 * glow);
+        }
+      }
+    }
   }
   // Reuse one transparent layer so current follows the actual moving sprite, including its limbs.
   const bodyLayer = document.createElement('canvas');
@@ -685,7 +714,9 @@ const Arena = (() => {
   }
   function fallen(c, b, t) {
     const e = b.target;
-    const sheet = fallSheet(e);
+    let sheet = fallSheet(e);
+    if (e.kind === 'worker' && sheet?.image.naturalWidth)
+      sheet = CastArt.worker(sheet, null, e.styleIndex);
     const u = Math.max(0, b.age / b.duration);
     const hit = e.finalImpact;
     const dx = hit?.dx || 0, dy = hit?.dy || 0;
@@ -707,7 +738,8 @@ const Arena = (() => {
       c.restore();
       return;
     }
-    const contact = 0.43;
+    const weight = e.heavy || e.major || e.kind === 'roller';
+    const contact = weight ? .49 : electric ? .46 : .39 + .035 * Math.cos(b.seed);
     let frame = 12;
     if (!motion.matches) {
       frame = u < contact
@@ -721,6 +753,20 @@ const Arena = (() => {
     const x = sheet.anchors[anchor] * unit, y = sheet.anchors[anchor + 1] * unit;
     c.save();
     c.translate(p.x, p.y);
+    if (!motion.matches) {
+      const f = Math.min(1, Math.max(0, (u - lead) / (contact - lead)));
+      const flight = 4 * f * (1 - f);
+      const drift = electric ? 1.6 : weight ? 2 : 3.8 + Math.sin(b.seed);
+      const offset = Math.sign(pushX) * Math.sin(angle) * f * drift;
+      c.fillStyle = '#091a2048';
+      c.globalAlpha *= fade;
+      c.beginPath();
+      c.ellipse(offset + Math.sign(pushX) * Math.sin(angle) * f * size * .28,
+        -Math.cos(angle) * f * size * .18, size * (.23 + f * .18), size * .13, 0, 0, Math.PI*2);
+      c.fill();
+      c.globalAlpha = 1;
+      c.translate(offset, -Math.cos(angle) * f * drift - flight * (weight ? .7 : electric ? 2 : 3.7));
+    }
     c.scale(mirror, 1);
     c.globalAlpha *= fade;
     c.drawImage(sheet.image, frame * w, row * h, w, h, x, y, w * unit, h * unit);
@@ -738,12 +784,16 @@ const Arena = (() => {
     }
     if (!motion.matches && u >= contact && u < contact + 0.24) {
       const dust = (u - contact) / 0.24;
-      const radius = size * (0.07 + 0.35 * dust);
+      const radius = size * (0.07 + (weight ? .52 : .35) * dust);
       c.translate(Math.sin(angle) * size * 0.62, -Math.cos(angle) * size * 0.44);
       c.globalAlpha *= (1 - dust) ** 2 * 0.53;
-      c.fillStyle = '#c9c3a9';
-      for (let i = 0; i < 6; i++) {
+      c.fillStyle = electric ? '#9afff5' : '#f4ce93';
+      for (let i = 0; i < (weight ? 10 : 6); i++) {
         const a = b.seed + i * 2.39996;
+        if (electric) {
+          StageArt.star(c, Math.cos(a)*radius, Math.sin(a)*radius*.6-3, 2.6, hit.chain ? '#f7ceff' : '#d6ffff');
+          continue;
+        }
         c.beginPath();
         c.ellipse(Math.cos(a) * radius, Math.sin(a) * radius * 0.47 - 2 * Math.sin(dust * Math.PI),
           0.6 + dust * 1.55, 0.45 + dust * 0.83, a, 0, Math.PI * 2);
@@ -766,7 +816,7 @@ const Arena = (() => {
     c.translate(p.x, p.y);
     if (kicked && !motion.matches) {
       const u = shotAge / timing.pistolReaction;
-      const force = 3.1 * Math.sin(u * 5.2) * Math.exp(-4.8 * u) *
+      const force = 3.7 * Math.sin(u * 5.2) * Math.exp(-4.8 * u) *
         e.pistolImpact.strength * (e.heavy || e.sector ? 0.58 : 1);
       const direction = project(e.x + e.pistolImpact.dx, e.y + e.pistolImpact.dy);
       const span = Math.hypot(direction.x - p.x, direction.y - p.y) || 1;
@@ -788,6 +838,7 @@ const Arena = (() => {
     }
     c.restore();
   }
+  const heartMark = new Path2D('M0 3.5C-9 -2 -3 -6 0 -2.5C3 -6 9 -2 0 3.5Z');
   function playerMarkers(players, playing, t) {
     // Keep each segment at least four CSS pixels wide on a zoomed-out phone.
     const unit = Math.max(1, canvas.width / (viewport.width * scale));
@@ -802,9 +853,9 @@ const Arena = (() => {
       const color = p.index ? '#87f6fa' : '#ffcf69';
       const name = playing && players.length > 1 ? 'P' + (p.index + 1) : '';
       const tag = p.hp ? name : (name + ' SOS').trim();
-      const labelWidth = tag ? tag.length * 5.5 + 5 : 0;
+      const labelWidth = tag ? tag.length * 5.5 + 5 : 10;
       const width = playing ? labelWidth + p.maxHp * 5 + 6 : 6;
-      const h = tag ? 12 : 8;
+      const h = tag ? 12 : 10;
       const x = Math.max(
         minX + (width * unit) / 2 + unit,
         Math.min(maxX - (width * unit) / 2 - unit, point.x),
@@ -837,17 +888,25 @@ const Arena = (() => {
       ctx.fill();
       ctx.stroke();
       if (playing) {
-        ctx.fillStyle = '#0d2227';
+        const critical = p.hp > 0 && p.hp <= 1;
+        ctx.fillStyle = critical ? '#511e28' : '#0d2227';
         ctx.beginPath();
         ctx.roundRect(-width / 2, 0, width, h, h * .4);
         ctx.fill();
-        ctx.strokeStyle = color;
+        ctx.strokeStyle = critical ? '#ff9b86' : color;
         ctx.stroke();
         if (tag) {
           ctx.fillStyle = color;
           ctx.font = 'bold 9px monospace';
           ctx.textBaseline = 'middle';
           ctx.fillText(tag, -width / 2 + 4, h / 2 + 0.5);
+        } else {
+          ctx.save();
+          ctx.translate(-width/2 + 7, h/2 + .3);
+          ctx.scale(.84, .84);
+          ctx.fillStyle = critical ? '#ff9b86' : color;
+          ctx.fill(heartMark);
+          ctx.restore();
         }
         for (let i = 0; i < p.maxHp; i++) {
           const x = -width / 2 + 3.5 + labelWidth + i * 5;
@@ -858,6 +917,8 @@ const Arena = (() => {
           ctx.fillRect(x, y, cap * 4, 4.5);
           ctx.fillStyle = p.hp <= 1 ? '#ff8e76' : color;
           ctx.fillRect(x, y, full * 4, 4.5);
+          ctx.fillStyle = '#ffffff8c';
+          ctx.fillRect(x, y, full * 4, 1.05);
           const age = t - (p.segmentChangedAt?.[i] ?? -Infinity);
           if (age >= 0 && age < 0.65) {
             const healed = p.segmentHealed[i];
@@ -1006,6 +1067,8 @@ const Arena = (() => {
     c.lineWidth = 1.5;
     if (drop.kind === 'gold') {
       const phase = drop.x * 1.7 + drop.y * 0.81;
+      const glint = motion.matches ? .5 : .56 + .4 * Math.sin(drop.life * 3 + phase);
+      StageArt.light(c, 'gold', 0, 1.5, 16, 13, glint * .62);
       let turns = 0.0625;
       if (!motion.matches) turns += flying
         ? (progress - 1) * 1.25 : 0.038 * Math.sin(drop.life * 1.8 + phase);
@@ -1014,6 +1077,7 @@ const Arena = (() => {
         coin(c, -3.1, 1, 17, turns - 0.045);
       }
       coin(c, 0, drop.treasure ? -2.9 : 0, drop.treasure ? 18.5 : 19, turns);
+      StageArt.star(c, 5, -5, 1 + glint * 3, '#fff6bd');
     } else if (drop.kind === 'heart') {
       c.beginPath();
       c.moveTo(0, 6.5);
@@ -1226,13 +1290,17 @@ const Arena = (() => {
       c.ellipse(0, 0, 19, 8, 0, 0, Math.PI * 2);
       c.stroke();
     } else {
-      for (let i = 0; i < 16; i++) {
+      StageArt.light(c, 'gold', 0, 0, 55, 34, (1-u)*.92);
+      for (let i = 0; i < 21; i++) {
         const angle = b.seed + i * 2.39996,
           distance = (20 + (i % 5) * 6) * (1 - (1 - u) ** 2);
-        const height = (22 + (i % 4) * 6) * 4 * u * (1 - u);
+        const flight = Math.min(1, u * (1.2 + (i % 3) * .13));
+        const bounce = Math.max(0, u * 1.4 - 1) * 2.5;
+        const height = (22 + (i % 4) * 6) * 4 * flight * (1 - flight) + 6 * Math.sin(bounce * Math.PI);
         const x = Math.cos(angle) * distance,
           y = Math.sin(angle) * distance * 0.44 - height;
         coin(c, x, y, 8.2 + i % 3, i * 0.37 + u * (1.15 + (i % 3) * 0.18));
+        if (i % 3 === 0) StageArt.star(c, x + 3, y - 4, 2.7, '#fff1af');
       }
     }
     c.restore();
@@ -1503,6 +1571,8 @@ const Arena = (() => {
     const sector = Campaign.sectors[state?.sector ?? previewSector];
     if (backdropSector !== sector.index) paintBackdrop(sector);
     ctx.drawImage(backdrop, 0, 0);
+    if (!motion.matches && (sector.index ? surroundings : sublevel).naturalWidth)
+      StageArt.environment(ctx, w, h, sector.index, t);
 
     ctx.setTransform(scale, 0, 0, scale, left, top);
     ctx.imageSmoothingEnabled = true;
@@ -1519,6 +1589,7 @@ const Arena = (() => {
     const world = state || demo;
     Station.atmosphere(ctx, camera, t, state, motion.matches, sector);
     Station.shutters(ctx, camera, state, motion.matches ? 0 : t, motion.matches);
+    if (state) StageArt.deck(ctx, camera, state, t, motion.matches);
     world.pools.forEach((f) => {
       foam(ctx, f, t);
       const age = timing.foamLife - f.life;
@@ -1584,7 +1655,9 @@ const Arena = (() => {
         Transformer.current(ctx, camera, state.boss, motion.matches);
       world.arcs.forEach((a) => shotEffect(ctx, a));
       for (const b of state.bursts) {
-        if (b.kind === 'guardianFall') GuardianArt.defeat(ctx, camera, b, motion.matches);
+        if (b.kind === 'finale') {
+          if (!motion.matches) StageArt.finish(ctx, camera, b);
+        } else if (b.kind === 'guardianFall') GuardianArt.defeat(ctx, camera, b, motion.matches);
         else if (b.kind !== 'fall') burstEffect(ctx, b);
       }
     } else {

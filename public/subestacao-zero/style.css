@@ -344,40 +344,57 @@ h1 svg {
   color: #ffda85;
 }
 body[data-state='inventory'] #overlay section {
-  max-width: 550px;
+  max-width: 620px;
   border-top-color: #cbb4e2;
+  background: radial-gradient(ellipse at 0 0, #3d3946, transparent 55%), #12272b;
 }
 body[data-state='inventory'] #modalBtns .gear-card {
+  --tier-color: #8daaa6;
   position: relative;
-  min-height: 56px;
-  padding-left: 62px;
-  background: #283a32;
-  color: #eff1df;
+  min-height: 65px;
+  padding-left: 72px;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--tier-color) 22%, #10242a), #14262b 77%);
+  border-color: color-mix(in srgb, var(--tier-color) 61%, #0f2129);
+  box-shadow: inset 3px 0 var(--tier-color), inset 0 1px #ffffff12;
+  color: #f3f6ef;
 }
-.gear-card canvas {
+.emblem {
   position: absolute;
-  left: 9px;
+  left: 12px;
   top: 50%;
   transform: translateY(-50%);
-  width: 42px;
-  height: 42px;
-  background: #172a23;
-  border: 1px solid #596f60;
-  border-radius: 9px;
+  width: 46px;
+  height: 50px;
+  background: url('emblemas.webp') no-repeat;
+  background-size: 500% 200%;
+  filter: drop-shadow(0 3px 2px #03121488);
+}
+.gear-card[data-tier] strong {
+  color: var(--tier-color);
+}
+.gear-card.rare-model .emblem {
+  filter: hue-rotate(225deg) drop-shadow(0 2px 4px #ac8bff70);
 }
 body[data-state='inventory'] #modalBtns .gear-card.equipped {
-  border-color: #b5d2b0;
-  color: #c9efc7;
+  border-color: var(--tier-color);
+  box-shadow: inset 4px 0 var(--tier-color), inset 0 0 20px color-mix(in srgb, var(--tier-color) 21%, transparent);
+  color: #dbebe8;
 }
 body[data-state='inventory'] #modalBtns .gear-card.undiscovered {
   background: #25332d;
   color: #bfcdc1;
 }
-.gear-card.undiscovered canvas {
+.gear-card.undiscovered .emblem {
   opacity: 0.55;
 }
-.gear-card canvas {
-  border-bottom: 3px solid var(--tier-color, #596f60);
+.gear-card[data-tier]:not(.undiscovered,[data-tier="0"])::after {
+  content: '';
+  position: absolute;
+  inset: 8px auto auto 45px;
+  width: 14px;
+  height: 17px;
+  background: var(--tier-color);
+  clip-path: polygon(50% 0, 65% 37%, 100% 50%, 65% 63%, 50% 100%, 35% 63%, 0 50%, 35% 37%);
 }
 .fitting {
   margin: 10px 0 2px;
@@ -699,7 +716,29 @@ body[data-state='map'] #modalBtns small {
   background-position: 0 0;
 }
 body[data-state='garage'] #overlay section {
+  max-width: 770px;
   border-top-color: #f2ca7d;
+}
+@media (min-width: 720px) {
+  body[data-state='garage'] #modalBtns,
+  body[data-state='inventory'] #modalBtns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body[data-state='garage'] #modalBtns > button:last-child:nth-child(odd),
+  body[data-state='inventory'] #modalBtns > button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  body[data-state='inventory'] #overlay section {
+    max-width: 800px;
+  }
+}
+body[data-state='garage'] #modalBtns .stat-card {
+  position: relative;
+  min-height: 60px;
+  padding-left: 72px;
+  background: linear-gradient(105deg, #4d422b, #2e3529);
+  color: #ffe7b3;
+  border-color: #977443;
 }
 body[data-state='garage'] #modalBtns button:disabled {
   color: #c0c5b9;
@@ -852,18 +891,49 @@ h2 {
   background: #b1edba;
   color: #142619;
 }
-#modalBtns .upgrade-art {
-  position: absolute;
-  left: 9px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 43px;
-  height: 38px;
-  object-fit: contain;
+body[data-state='upgrade'] #overlay section {
+  max-width: 780px;
+  border-color: #c39254;
+  background: radial-gradient(ellipse at 50% 0, #34524d, transparent 80%), #0d2125;
+}
+body[data-state='upgrade'] #modalTag {
+  color: #ffce77;
+}
+body[data-state='upgrade'] #modalBtns {
+  grid-template-columns: repeat(auto-fit, minmax(141px, 1fr));
+  gap: 11px;
 }
 body[data-state='upgrade'] #modalBtns button {
-  position: relative;
-  padding-left: 61px;
+  --glow: #ffc672;
+  text-align: center;
+  padding: 15px 12px;
+  border-radius: 15px;
+  background: radial-gradient(ellipse at 50% 0, color-mix(in srgb, var(--glow) 31%, #122329), #11252b 72%);
+  color: var(--glow);
+  border: 1px solid color-mix(in srgb, var(--glow) 57%, #192b31);
+  box-shadow: inset 0 2px #fff2, 0 4px #0a161b;
+  align-content: start;
+}
+body[data-state='upgrade'] #modalBtns [data-art='shock'] { --glow: #6ffbea; }
+body[data-state='upgrade'] #modalBtns [data-art='foam'] { --glow: #99ddff; }
+body[data-state='upgrade'] #modalBtns [data-art='chain'] { --glow: #dfb3ff; }
+body[data-state='upgrade'] #modalBtns small {
+  margin-top: 7px;
+  color: #ddebe9;
+  line-height: 1.4;
+}
+#modalBtns .upgrade-art {
+  display: block;
+  width: 100%;
+  height: clamp(50px, 10svh, 88px);
+  margin: 0 auto 12px;
+  object-fit: contain;
+  filter: drop-shadow(0 5px 3px #061412a6);
+}
+body[data-state='upgrade'] #modalBtns button:is(:hover,:focus-visible),
+body[data-state='inventory'] #modalBtns .gear-card:enabled:hover {
+  border-color: var(--glow, var(--tier-color));
+  box-shadow: inset 0 0 22px color-mix(in srgb, var(--glow, var(--tier-color)) 23%, transparent), 0 4px #061212;
 }
 #modalBtns small {
   display: block;
@@ -1274,24 +1344,52 @@ body[data-state='upgrade'] #modalBtns button {
     letter-spacing: .6px;
   }
 }
-@media (orientation: landscape) and (max-height: 550px) {
-  body[data-state='upgrade'] #overlay section {
-    max-width: 730px;
-  }
+@media (max-width: 650px), (orientation: landscape) and (max-height: 550px) {
   body[data-state='upgrade'] #modalBtns {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
     margin-top: 9px;
   }
   body[data-state='upgrade'] #modalBtns button {
-    padding: 6px 10px;
+    position: relative;
+    padding: 10px 10px 10px 75px;
+    min-height: 76px;
+    text-align: left;
+    background: radial-gradient(ellipse 105px 100% at left, color-mix(in srgb, var(--glow) 32%, #122329), #11252b);
+  }
+  #modalBtns .upgrade-art {
+    position: absolute;
+    left: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 57px;
+    height: 55px;
+    margin: 0;
+  }
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  body[data-state='upgrade'] #modalBtns {
+    grid-template-columns: repeat(auto-fit, minmax(143px, 1fr));
+    gap: 8px;
+  }
+  body[data-state='upgrade'] #modalBtns button {
+    min-height: 60px;
+    text-align: left;
+    font-size: 14px;
+    padding: 8px;
+  }
+  body[data-state='upgrade'] #modalBtns small {
+    line-height: 1.23;
+    font-size: 12px;
+    margin-top: 4px;
   }
   #modalBtns .upgrade-art {
     position: static;
     transform: none;
-    width: 25px;
-    height: 16px;
-    margin-right: 5px;
+    display: inline-block;
+    width: 34px;
+    height: 30px;
     vertical-align: middle;
+    margin-right: 5px;
   }
   body[data-state='upgrade'] #modalTitle {
     margin: 4px 0;
@@ -1416,7 +1514,66 @@ body[data-state='upgrade'] #modalBtns button {
     display: none;
   }
 }
+#arrival {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  inset: 13% 0 auto;
+  background: linear-gradient(90deg, transparent, #1f1218ed 25% 75%, transparent);
+  border-block: 1px solid #fd965591;
+  padding: 7px 16px;
+}
+#arrival .sector-icon {
+  flex: none;
+  width: clamp(50px, 9svh, 88px);
+  height: clamp(50px, 9svh, 88px);
+  filter: drop-shadow(0 0 9px #ff734999);
+}
+#arrival small {
+  display: block;
+  color: #ffb276;
+  text-transform: uppercase;
+}
+#arrival strong {
+  font: 900 clamp(20px, 3.7vw, 38px)/1.12 'Arial Black', sans-serif;
+  letter-spacing: -.04em;
+  color: #fff1cd;
+  text-shadow: 0 3px #843d24;
+}
+#screen:has(#arrival:not([hidden])) #notice { opacity: 0; }
+@media (max-height: 550px) and (orientation: landscape) {
+  #arrival { top: 48px; padding: 2px 10px; }
+}
 @media (prefers-reduced-motion: no-preference) {
+  #arrival:not([hidden]) { animation: reveal-guardian 1.6s both; }
+  @keyframes reveal-guardian {
+    from { opacity: 0; transform: translateY(-12px); }
+    16%, 80% { opacity: 1; transform: translateY(0); }
+    to { opacity: 0; transform: translateY(-6px); }
+  }
+  body[data-state='upgrade'] #modalBtns button {
+    animation: deal .32s cubic-bezier(.2,.9,.33,1.13) backwards;
+    transition: transform .16s ease-out;
+  }
+  body[data-state='upgrade'] #modalBtns button:nth-child(2) { animation-delay: .045s; }
+  body[data-state='upgrade'] #modalBtns button:nth-child(3) { animation-delay: .09s; }
+  body[data-state='upgrade'] #modalBtns button:nth-child(4) { animation-delay: .135s; }
+  @keyframes deal {
+    from { opacity: 0; transform: translateY(14px) scale(.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @media (hover:hover) {
+    body[data-state='upgrade'] #modalBtns button:hover { transform: translateY(-3px); }
+  }
+  .gear-card[data-tier]:not(.undiscovered)::after { animation: twinkle 2.4s ease-in-out infinite; }
+  @keyframes twinkle {
+    0%, 65%, 100% { opacity: .65; transform: scale(.76); }
+    80% { opacity: 1; transform: scale(1.05); }
+  }
   #overlay section {
     animation: enter 0.18s ease-out;
   }
