@@ -917,6 +917,31 @@ body[data-state='upgrade'] #modalBtns button {
 body[data-state='upgrade'] #modalBtns [data-art='shock'] { --glow: #6ffbea; }
 body[data-state='upgrade'] #modalBtns [data-art='foam'] { --glow: #99ddff; }
 body[data-state='upgrade'] #modalBtns [data-art='chain'] { --glow: #dfb3ff; }
+body[data-state='upgrade'] #modalBtns [data-art='fire'] { --glow: #ffa078; }
+body[data-state='upgrade'] #modalBtns [data-art='ice'] { --glow: #91dfff; }
+body[data-state='upgrade'] #modalBtns [data-art='orbit'] { --glow: #8dffcd; }
+body[data-state='upgrade'] #modalBtns [data-art='comet'] { --glow: #e8b0ff; }
+body[data-state='upgrade'] #modalBtns [data-art='elements'] { --glow: #b4eada; }
+#backToKit {
+  border: 1px solid #64857d;
+  border-radius: 10px;
+  background: #153339;
+  padding: 9px 12px;
+  color: #dafff0;
+  font-size: 14px;
+}
+#modalBtns .trio img {
+  vertical-align: middle;
+  width: 45%;
+  max-width: 110px;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px #111b);
+}
+#modalBtns .trio img + img { margin-left: -19%; }
+#modalBtns .trio img:first-child { transform: translateY(12%) rotate(-16deg); }
+#modalBtns .trio img:nth-child(2) { transform: translateY(-13%) rotate(7deg); }
+#modalBtns .trio img:last-child { transform: translateY(12%) rotate(21deg); }
 body[data-state='upgrade'] #modalBtns small {
   margin-top: 7px;
   color: #ddebe9;

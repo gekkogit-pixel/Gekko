@@ -305,7 +305,7 @@ const Arena = (() => {
   }
   const toolImages = {};
   const displayedTools = new Map();
-  for (const kind of ['pistol', 'shock', 'chain', 'foam']) {
+  for (const kind of ['pistol', 'shock', 'chain', 'foam', 'fire', 'ice']) {
     const img = new Image();
     toolImages[kind] = img;
     img.onload = () => {
@@ -671,7 +671,7 @@ const Arena = (() => {
       if (firing) {
         const pistol = e.weapon.kind === 'pistol';
         const power = Math.min(1, e.recoil / (pistol ? timing.pistolRecoil : timing.emitterRecoil));
-        const color = pistol ? 'amber' : e.weapon.kind === 'chain' ? 'violet' : 'ice';
+        const color = pistol ? 'amber' : e.weapon.kind === 'fire' ? 'hot' : e.weapon.kind === 'chain' ? 'violet' : 'ice';
         StageArt.light(c, color, p.x + Math.cos(angle) * 5, p.y - height * .53,
           14, 17, power ** 2 * (still ? .2 : .58));
       }
@@ -1337,6 +1337,7 @@ const Arena = (() => {
     }
     const age = b.age;
     if (age < 0) return;
+    if (ElementArt.impact(c, camera, b, motion.matches)) return;
     const p = project(b.target?.x ?? b.x, b.target?.y ?? b.y),
       u = age / b.duration,
       electric = b.kind === 'spark';
@@ -1671,6 +1672,7 @@ const Arena = (() => {
       else GuardianArt.objective(ctx, camera, state.boss, t, motion.matches);
     }
     if (state) Station.attackZones(ctx, camera, state.enemies, motion.matches);
+    if (state) ElementArt.orbit(ctx, camera, state.players, false, motion.matches);
     // Give operators one tile of visual priority in a crush. Positions and
     // collisions stay on the simulation plane.
     const depth = (actor) => actor.y + (actor.index === undefined ? 0 : 1);
@@ -1680,9 +1682,12 @@ const Arena = (() => {
       else {
         if (state) fallSheet(e);
         infected(ctx, e, t);
+        if (state) ElementArt.status(ctx, camera, e, t, motion.matches);
       }
     }
     if (state) {
+      ElementArt.orbit(ctx, camera, state.players, true, motion.matches);
+      for (const shot of state.projectiles) ElementArt.projectile(ctx, camera, shot, motion.matches);
       if (state.boss?.hp > 0 && state.boss.plate)
         Transformer.current(ctx, camera, state.boss, motion.matches);
       world.arcs.forEach((a) => shotEffect(ctx, a));

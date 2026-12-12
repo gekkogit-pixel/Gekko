@@ -75,7 +75,7 @@ const Balance = (() => {
       incomingDamage: (100 - bonus('defense', levels)) / 100,
     };
   }
-  // There are nine choices in one sector. These are cumulative weapon bonuses, reset each run.
+  // One of the nine stops selects a support. All combat bonuses reset with the run.
   const power = [0, 1, 1.75, 2.25, 2.65, 3, 3.25, 3.5, 3.75];
   const emitterIntervals = [1, 0.88, 0.76];
   const jumpLimit = 5.4;
@@ -101,7 +101,7 @@ const Balance = (() => {
       player.weapon.damage +
       (player.weapon.kind === 'pistol'
         ? power[player.pistolPower]
-        : power[player.power] + Number(wet))
+        : power[player.power] + Number(wet && (player.weapon.kind === 'shock' || player.weapon.kind === 'chain')))
     );
   }
   const shotInterval = (player, rate) => (player.weapon.interval * player.intervalScale) / rate;
@@ -241,7 +241,34 @@ const Balance = (() => {
     },
     shock: { name: 'Emissor de choque', kind: 'shock', damage: 3, interval: 0.55 },
     chain: { name: 'Arco em cadeia', kind: 'chain', damage: 3, interval: 0.55 },
+    fire: { name: 'Fagulha', kind: 'fire', level: 1, damage: 2, interval: .44, range: 5.4 },
+    fire2: { name: 'Erupção', kind: 'fire', level: 2, damage: 3, interval: .44, range: 5.9 },
+    ice: { name: 'Glacial', kind: 'ice', level: 1, damage: 2, interval: .38, range: 6.2 },
+    ice2: { name: 'Nevasca', kind: 'ice', level: 2, damage: 3, interval: .38, range: 6.6 },
   };
+  const supports = {
+    orbit: { name: 'Órbita', damage: [0, 1.5, 2, 2.5], radius: 1.55, speed: 2.95 },
+    comet: { name: 'Cometa', damage: [0, 2, 3, 4], interval: [0, 1.4, 1.06, .84], range: 6.8 },
+  };
+  const burnInterval = .28;
+  function splashDamage(player) {
+    return 1 + power[player.power] * (player.weapon.kind === 'fire' ? .45 : .30);
+  }
+  function supportLevel(player, kind, wave) {
+    if (!player.firstSupport) return 0;
+    if (player.firstSupport === kind) return Number(wave >= 3) + Number(wave >= 5) + Number(wave >= 8);
+    return Number(wave >= 6) + Number(wave >= 9);
+  }
+  const supportOptions = [
+    {
+      art: 'orbit', title: 'Órbita', desc: 'Uma engrenagem gira ao seu redor e causa dano por contato. Chega a três no nível III.',
+      apply(p) { p.firstSupport = 'orbit'; },
+    },
+    {
+      art: 'comet', title: 'Cometa', desc: 'Dispara sozinho contra o alvo mais próximo, até pelas costas. Ganha dano e cadência.',
+      apply(p) { p.firstSupport = 'comet'; },
+    },
+  ];
   const foamUpgrade = {
     art: 'foam',
     title: 'Espuma expansiva',
@@ -260,7 +287,8 @@ const Balance = (() => {
       },
     };
   }
-  function workshopOptions(player, finalShop) {
+  function workshopOptions(player, finalShop, wave) {
+    if (wave >= 2 && !player.firstSupport) return supportOptions;
     const options = [];
     const weapon = player.weapon;
     if (weapon.kind === 'pistol') {
@@ -291,25 +319,29 @@ const Balance = (() => {
           },
         });
       }
-      options.push(
-        equipOption(
-          weapons.shock,
-          finalShop
-            ? 'Causa 3 de dano no alvo e 1 a mais se ele estiver coberto de espuma.'
-            : 'Causa 3 de dano e libera o arco em cadeia na próxima oficina.',
-        ),
-      );
+      options.push({
+        art: 'elements',
+        title: 'Trocar de arma',
+        desc: 'Escolha choque, fogo ou gelo para substituir a pistola até o fim da fase.',
+        choices: [
+          equipOption(weapons.shock, '3 de dano e +1 em alvos com espuma.' + (finalShop ? '' : ' Evolui para Arco em cadeia.')),
+          equipOption(weapons.fire, '2 de dano no impacto e mais 2 de queimadura.' + (finalShop ? '' : ' Evolui para Erupção em área.')),
+          equipOption(weapons.ice, '2 de dano e até 45% de lentidão por 1,2 s.' + (finalShop ? '' : ' Evolui para Nevasca em área.')),
+        ],
+      });
     } else {
+      const elemental = weapon.kind === 'fire' || weapon.kind === 'ice';
       if (weapon.kind === 'shock')
-        options.push(
-          equipOption(
-            weapons.chain,
-            'O choque salta entre vizinhos. A espuma permite até cinco saltos.',
-          ),
-        );
+        options.push(equipOption(weapons.chain,
+          'O choque salta entre vizinhos. A espuma permite até cinco saltos.'));
+      if (elemental && weapon.level === 1) {
+        options.push(weapon.kind === 'fire'
+          ? equipOption(weapons.fire2, '3 de dano no alvo. A explosão incendeia até três vizinhos.')
+          : equipOption(weapons.ice2, '3 de dano no alvo. Estilhaços ferem e desaceleram até três vizinhos.'));
+      }
       if (player.power < power.length - 1)
         options.push({
-          title: 'Bobina de impacto',
+          title: elemental ? (weapon.kind === 'fire' ? 'Brasa intensa' : 'Gelo denso') : 'Bobina de impacto',
           desc:
             'Bônus no alvo inicial: +' +
             format(power[player.power]) +
@@ -322,9 +354,9 @@ const Balance = (() => {
         });
       if (player.emitterLevel < emitterIntervals.length - 1)
         options.push({
-          title: 'Emissor rápido',
+          title: elemental ? 'Pulso rápido' : 'Emissor rápido',
           desc:
-            'Intervalo entre descargas: ' +
+            'Intervalo entre disparos de ' +
             format(weapon.interval * player.intervalScale) +
             ' s → ' +
             format(weapon.interval * emitterIntervals[player.emitterLevel + 1]) +
@@ -349,9 +381,13 @@ const Balance = (() => {
           p.jump = Math.min(jumpLimit, p.jump * 1.25);
         },
       });
-    return options;
+    return options.slice(0, 3);
   }
   return {
+    supports,
+    burnInterval,
+    splashDamage,
+    supportLevel,
     difficulties,
     combatRules,
     guardianHealth,

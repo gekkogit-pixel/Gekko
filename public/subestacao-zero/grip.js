@@ -2,6 +2,7 @@
 
 const Grip = (() => {
   const tools = new Image();
+  const elements = new Image();
   const elevation = 43 * Math.PI / 180;
   const sinElevation = Math.sin(elevation), cosElevation = Math.cos(elevation);
   // Source-image shoulder sockets for the firing arm and the supporting arm.
@@ -16,6 +17,8 @@ const Grip = (() => {
     pistol: { row: 0, x: .23, y: .67, aspect: 216 / 256, tip: [.987, .235], support: [.34, .69] },
     shock: { row: 1, x: .16, y: .69, aspect: 163 / 256, tip: [.99, .33], support: [.48, .53] },
     chain: { row: 2, x: .16, y: .69, aspect: 152 / 256, tip: [.99, .31], support: [.47, .52] },
+    fire: { row: 0, x: .20, y: .71, aspect: 179 / 256, tip: [.99, .35], support: [.48, .58], tint: 'hot' },
+    ice: { row: 1, x: .20, y: .71, aspect: 175 / 256, tip: [.99, .35], support: [.48, .58], tint: 'ice' },
   };
   const uniforms = [
     { edge: '#603921', cloth: '#d37d30', light: '#ffc36a', cuff: '#ffe198', glove: '#70412b', seam: '#bf8352' },
@@ -132,7 +135,8 @@ const Grip = (() => {
     if (!model) return;
     const pistol = e.weapon.kind === 'pistol';
     const level = e.weapon.level || 1;
-    const width = pistol ? 17.6 + (level - 1) * 1.3 : model.row === 1 ? 19 : 21;
+    const atlas = model.tint ? elements : tools;
+    const width = pistol ? 17.6 + (level - 1) * 1.3 : model.tint ? 19 + level : model.row === 1 ? 19 : 21;
     const dx = Math.cos(angle), dy = Math.sin(angle);
     const mirror = dx < -0.0001 ? -1 : dx > .0001 ? 1 : bodyFacing;
     const yaw = Math.atan2(dy / sinElevation, Math.abs(dx));
@@ -190,10 +194,10 @@ const Grip = (() => {
     c.save();
     c.translate(palm.x, palm.y);
     c.scale(mirror, 1);
-    if (tools.naturalWidth) {
+    if (atlas.naturalWidth) {
       c.rotate(residual);
       const scale = width / 66;
-      c.drawImage(tools, column * 104, (model.row * 4 + kick) * 104, 104, 104,
+      c.drawImage(atlas, column * 104, (model.row * 4 + kick) * 104, 104, 104,
         -29 * scale, -61 * scale, 104 * scale, 104 * scale);
     } else {
       c.rotate(Math.atan2(dy, Math.abs(dx)));
@@ -215,7 +219,11 @@ const Grip = (() => {
       c.restore();
     }
     const tip = point(...model.tip, 0, slide);
-    if (!pistol) {
+    if (model.tint) {
+      const core = point(.62, .34);
+      StageArt.light(c, model.tint, core.x, core.y, 8 + level, 8 + level, .28 + (e.recoil || 0) * 2);
+      if (level === 2) StageArt.star(c, core.x, core.y, 2.3, '#ffffd8');
+    } else if (!pistol) {
       const coil = point(.65, .33);
       const power = Math.min(1, (e.recoil || 0) / .22);
       const glow = c.createRadialGradient(coil.x, coil.y, .3, coil.x, coil.y, 5.8 + power * 2);
@@ -239,7 +247,7 @@ const Grip = (() => {
     }
     if (!pistol && e.recoil > 0) {
       c.save();
-      c.strokeStyle = model.row === 2 ? '#f6ddff' : '#d3fff3';
+      c.strokeStyle = model.tint === 'hot' ? '#ffeb94' : model.row === 2 ? '#f6ddff' : '#d3fff3';
       c.lineWidth = 1;
       c.globalAlpha *= Math.min(1, e.recoil / .22) * (reduced ? .45 : .82);
       for (const x of [.53, .66]) {
@@ -263,5 +271,6 @@ const Grip = (() => {
   }
   tools.onload = () => window.dispatchEvent(new Event('uniformart'));
   tools.src = 'armas-em-mira.webp';
+  elements.src = 'elementos-em-mira.webp';
   return { draw, get ready() { return tools.naturalWidth > 0; } };
 })();

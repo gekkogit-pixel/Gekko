@@ -114,16 +114,18 @@
             ? 'P1 · TIRO E ESPUMA   /   P2 · COBERTURA AUTOMÁTICA'
             : 'P1 · WASD / MOUSE / E     P2 · SETAS / ENTER / SHIFT DIR.'
           : touchDevice
-            ? weapon.kind === 'pistol'
-              ? 'ESPUMA RETARDA OS INFECTADOS'
-              : weapon.kind === 'shock'
-                ? 'CHOQUE · IMPACTO EM UM ALVO'
-                : 'ESPUMA CONDUZ A DESCARGA'
+            ? ({
+                pistol: 'ESPUMA RETARDA OS INFECTADOS',
+                shock: 'CHOQUE · IMPACTO EM UM ALVO',
+                chain: 'ESPUMA CONDUZ A DESCARGA',
+                fire: 'FOGO · QUEIMA APÓS O IMPACTO',
+                ice: 'GELO · DESACELERA A HORDA',
+              })[weapon.kind]
             : 'WASD · MOVER    /    MOUSE · MIRAR E ATIRAR    /    E · ESPUMA'
         : labels[next];
     el('weaponName').textContent = weapon.name;
     el('weaponLabel').textContent = next === 'home' ? 'ARMA INICIAL' : 'ARMA EQUIPADA';
-    el('zap').textContent = weapon.kind === 'pistol' ? 'Tiro' : 'Choque';
+    el('zap').textContent = ({ pistol: 'Tiro', fire: 'Fogo', ice: 'Gelo' })[weapon.kind] || 'Choque';
     const partner = game?.players[1];
     el('partnerLoadout').hidden = !partner;
     Arena.weaponIcon(
@@ -202,6 +204,17 @@
       if (state === 'garage' && art) {
         b.classList.add('stat-card');
         b.prepend(emblem(art));
+      } else if (art === 'elements') {
+        const stack = document.createElement('span');
+        stack.className = 'upgrade-art trio';
+        for (const kind of ['fire', 'ice', 'shock']) {
+          const icon = new Image();
+          icon.src = 'equip-' + kind + '.webp';
+          icon.alt = '';
+          stack.append(icon);
+        }
+        b.dataset.art = art;
+        strong.prepend(stack);
       } else if (art) {
         const image = new Image();
         image.src = 'equip-' + art + '.webp';
@@ -241,6 +254,8 @@
       ? params.get('duelo')
       : null;
   let rarePractice = training && !duel && params.get('teste') === 'raro';
+  let trialElement = training && !duel && (params.get('teste') === 'fogo' ? 'fire' :
+    params.get('teste') === 'gelo' ? 'ice' : null);
   let ready = false;
   const journeyLabel = () => (duo ? 'Jornada Dupla' : 'Jornada Solo');
   // Keep the live map preview for training, later sectors and slow image loads.
@@ -257,6 +272,17 @@
     el('arenaLabel').textContent =
       'FASE ' + waveNumber(selected + 1) + ' / ' + sector.name.toUpperCase();
     el('arena').setAttribute('aria-label', sector.name + ' · vista de cima');
+    if (trialElement) {
+      const weapon = weapons[trialElement + '2'];
+      el('health').firstChild.textContent = '07 ';
+      document.querySelector('#home .kicker').textContent = 'Treino · Onda 07';
+      document.querySelector('#home p').textContent = weapon.name + ' com Órbita e Cometa. ' +
+        (duo ? 'P2 testa o outro elemento. ' : '') + 'O treino não altera a campanha.';
+      el('weaponName').textContent = weapon.name;
+      Arena.weaponIcon(weapon, 0);
+      el('start').lastChild.textContent = ' Testar ' + weapon.name;
+      return;
+    }
     if (waveThreeTest) {
       el('health').firstChild.textContent = '03 ';
       document.querySelector('#home .kicker').textContent = journeyLabel() + ' · Teste da onda 03';
@@ -305,6 +331,7 @@
     rarePractice = trial && encounter === 'raro';
     duel = trial && !rarePractice ? encounter : null;
     waveThreeTest = false;
+    trialElement = null;
     const url = new URL(location.href);
     url.searchParams.set('dificuldade', difficulty);
     url.searchParams.delete('teste');
@@ -934,7 +961,7 @@
     Arena.setUniform(teamOutfits(Campaign.gear));
     if (state === 'inventory') inventory(gearSlot);
     if (state === 'forge' && !forgeBase && !forging) forge();
-    if (state === 'home' && !duel && !waveThreeTest) {
+    if (state === 'home' && !duel && !waveThreeTest && !trialElement) {
       const pistol = servicePistol();
       el('weaponName').textContent = pistol.name;
       Arena.weaponIcon(pistol, 0, Equipment.byId.get(Campaign.gear.equipped.weapon));
@@ -1023,7 +1050,7 @@
       rules: Balance.combatRules(modes[difficulty], duo),
       training,
       duel,
-      rareWave: rarePractice ? 1 : duel || waveThreeTest ? 0 : RareCreatures.rollWave(),
+      rareWave: rarePractice ? 1 : duel || waveThreeTest || trialElement ? 0 : RareCreatures.rollWave(),
       pendingKills: null,
       gold: 0,
       traps: [],
@@ -1034,7 +1061,7 @@
       drops: [],
       items: {},
       arcs: [],
-      wave: duel === 'mini' ? 5 : duel === 'boss' ? 9 : waveThreeTest ? 2 : 0,
+      wave: duel === 'mini' ? 5 : duel === 'boss' ? 9 : waveThreeTest ? 2 : trialElement ? 6 : 0,
       pending: 0,
       spawnIn: 0,
       kills: 0,
@@ -1086,6 +1113,16 @@
         jump: 3.6,
       });
     }
+    if (trialElement) {
+      for (const p of game.players) {
+        const flame = (trialElement === 'fire') !== (p.index === 1);
+        p.weapon = flame ? weapons.fire2 : weapons.ice2;
+        p.firstSupport = flame ? 'orbit' : 'comet';
+        p.power = 2;
+        p.emitterLevel = 1;
+        p.intervalScale = Balance.emitterIntervals[1];
+      }
+    }
     nextWave();
     if (waveThreeTest) {
       // Stage two packs so the wave-three test starts with enemies in the arena.
@@ -1105,6 +1142,7 @@
   }
   function nextWave() {
     game.wave++;
+    Elements.reset(game);
     game.floorMarks = [];
     game.bossRemaining = game.wave === waves.length;
     game.pending = Balance.waveCount(waves[game.wave - 1], game.sector, duo, game.rules);
@@ -1196,7 +1234,9 @@
         'Dupla · P1 usa WASD, mouse ou Espaço para o tiro, e E para espuma. P2 usa as setas, Enter para disparar e Shift direito para espuma.',
         'No toque · Aponte com o direcional, segure Tiro ou Choque e toque em Espuma.',
         'Os portões acesos anunciam a horda. Na subestação, as descargas começam na quarta onda. Nos outros setores, a armadilha local marca o chão antes de agir.',
-        'Cada jogador escolhe uma melhoria por onda. Você recupera um ponto de integridade ao entrar nas ondas 3, 5, 7 e 9.',
+        'Na oficina, melhore a pistola ou toque em Trocar de arma para escolher choque, fogo ou gelo.',
+        'Após a onda 2, escolha Órbita ou Cometa. O segundo apoio entra na onda 6. Ambos atacam sozinhos e evoluem nesta fase.',
+        'Cada jogador escolhe por conta própria. Você recupera um ponto de integridade ao entrar nas ondas 3, 5, 7 e 9.',
         'Passe sobre corações para recuperar vida e sobre caixinhas roxas para recolher equipamentos comuns. Bichinhos raros deixam moedas e um equipamento de Raro a Mítico, conforme a fase. Na base, equipe as peças ou funda dez da mesma raridade.',
         'As moedas recolhidas na campanha ficam na carteira da equipe mesmo após uma derrota. Gaste o ouro na oficina da base. Uma vitória libera a fase seguinte.',
         Guardians.title(selected, true) + ' · ' + Guardians.briefing(selected, true),
@@ -1228,31 +1268,44 @@
     }
     machineVolume();
   };
-  function upgrade() {
+  function supportSummary(p, wave) {
+    if (!p.firstSupport) return '';
+    const names = [];
+    for (const kind of ['orbit', 'comet']) {
+      const rank = Balance.supportLevel(p, kind, wave);
+      if (rank) names.push(Balance.supports[kind].name + ' ' + ['','I','II','III'][rank]);
+    }
+    return names.join(' + ');
+  }
+  function upgrade(branch = null) {
     setState('upgrade');
     const p = game.players[choiceIndex];
+    const wave = game.wave;
+    const options = branch || workshopOptions(p, wave === waves.length - 1, wave);
+    const support = options[0].art === 'orbit';
+    const briefing = wave === waves.length - 1
+      ? Guardians.title(game.sector, true) + ' · ' + Guardians.briefing(game.sector, true)
+      : wave === 5
+        ? Guardians.title(game.sector, false) + ' abre a sexta onda. ' + Guardians.briefing(game.sector, false)
+        : wave === 4
+          ? 'A Aríete trava uma faixa no chão antes de investir.'
+          : '';
+    const next = supportSummary(p, wave + 1);
+    const lines = branch
+      ? ['A arma escolhida substitui a pistola até o fim desta fase.']
+      : support
+        ? ['O primeiro apoio chega na próxima onda e evolui até o nível III. O outro entra na onda 6.', ...lootSummary()]
+        : [p.weapon.name + (next ? '  ·  ' + next : '') + '  ·  Onda ' + waveNumber(wave + 1),
+            ...(briefing ? [briefing] : []), ...lootSummary()];
     dialog(
-      'Onda ' + waveNumber(game.wave) + ' concluída' + (duo ? ' / P' + (p.index + 1) : ''),
-      'Escolha uma melhoria',
-      [
-        'Arma atual · ' +
-          p.weapon.name +
-          '. ' +
-          (game.wave === waves.length - 1
-            ? Guardians.title(game.sector, true) + ' · ' + Guardians.briefing(game.sector, true)
-            : game.wave === 5
-              ? Guardians.title(game.sector, false) +
-                ' abre a sexta onda. ' +
-                Guardians.briefing(game.sector, false)
-              : game.wave === 4
-                ? 'A Aríete trava uma faixa no chão antes de investir.'
-                : 'Próxima onda: ' + (game.wave + 1) + ' de ' + waves.length + '.'),
-        ...lootSummary(),
-      ],
-      workshopOptions(p, game.wave === waves.length - 1).map((u) => [
+      'Onda ' + waveNumber(wave) + ' concluída' + (duo ? ' / P' + (p.index + 1) : ''),
+      branch ? 'Escolha o elemento' : support ? 'Qual apoio vem primeiro?' : 'Escolha uma melhoria',
+      lines,
+      options.map((u) => [
         u.title,
         () => {
-          if (state !== 'upgrade' || game.players[choiceIndex] !== p) return;
+          if (state !== 'upgrade' || game.players[choiceIndex] !== p || game.wave !== wave) return;
+          if (u.choices) return upgrade(u.choices);
           u.apply(p);
           choiceIndex++;
           if (choiceIndex < game.players.length) upgrade();
@@ -1262,6 +1315,16 @@
         u.art ?? p.weapon.kind,
       ]),
     );
+    if (branch) {
+      const back = document.createElement('button');
+      back.id = 'backToKit';
+      back.textContent = '‹ Voltar às melhorias';
+      back.onclick = () => {
+        upgrade();
+        el('modalBtns').querySelector('[data-art="elements"]')?.focus({ preventScroll: true });
+      };
+      el('modalText').append(back);
+    }
   }
   function lootSummary() {
     const items = Object.entries(game.items);
@@ -1307,7 +1370,7 @@
           ? 'Vitória sobre ' +
             Guardians.title(stage, game.duel !== 'mini') +
             '. ' +
-            (game.duel ? '' : waves.length + ' ondas contidas. ')
+            (game.duel ? '' : trialElement ? 'Treino elemental concluído. ' : waves.length + ' ondas contidas. ')
           : 'Você chegou à onda ' + game.wave + '. ') +
           game.kills +
           ' infectados neutralizados e ' +
@@ -1705,6 +1768,7 @@
   }
   function weaponRange(player) {
     const { weapon, kit } = player;
+    if (weapon.range) return weapon.range;
     return weapon.kind === 'pistol'
       ? 5.9 + (weapon.level - 1) * 0.4 + kit.pistolRange
       : 5.6 + kit.shockRange;
@@ -1787,19 +1851,23 @@
       seed: Math.random() * 6.28,
     });
   }
-  function strike(e, source, damage, electric, shooter = source, delay = 0) {
-    if (!electric && e.kind === 'rare') damage += shooter.kit.rareDamage;
+  function strike(e, source, damage, electric, shooter = source, delay = 0, effect = null) {
+    if (e.hp <= 0) return false;
+    if (!electric && !effect && e.kind === 'rare') damage += shooter.kit.rareDamage;
     const dealt = e.sector
       ? Guardians.strike(e, damage, game.damageBonus)
       : Encounters.strike(e, damage, electric, game.damageBonus);
     if (!dealt) {
       if (e === game.boss) e.shieldHit = 0.14;
-      return;
+      return false;
     }
     e.hp = Math.max(0, Balance.roundHp(e.hp - Balance.roundHp(dealt)));
     if (e === game.boss || e === game.mini) updateBossHud();
     const impact = { at: clock + delay, dx: e.x - source.x, dy: e.y - source.y };
-    if (electric) {
+    if (effect) {
+      impact.kind = effect;
+      e.elementHit = impact;
+    } else if (electric) {
       impact.chain = shooter.weapon.kind === 'chain';
       e.discharge = impact;
     } else {
@@ -1807,19 +1875,35 @@
       e.pistolImpact = impact;
     }
     if (e.hp === 0) e.finalImpact = impact;
-    burst(e.x, e.y, electric ? 'spark' : 'chip', electric ? e : null, source, delay,
+    burst(e.x, e.y, effect || (electric ? 'spark' : 'chip'), electric ? e : null, source, delay,
       shooter.weapon.kind === 'chain');
     if (electric) for (const f of game.pools) if (distance(f, e) <= f.r) f.charge = 0.32;
+    return true;
   }
   function fire(p, requireTarget = false) {
     if (p.shot > 0 || (!game.pending && !game.enemies.length)) return;
     const weapon = p.weapon;
-    const electric = weapon.kind !== 'pistol';
+    const electric = weapon.kind === 'shock' || weapon.kind === 'chain';
     const target = p.index === 0 && mouse.active ? mouseAim : aim;
     const { e, point } = target(p, weaponRange(p));
     if (requireTarget && !e) return;
     p.shot = Math.min(p.shot, 0) + Balance.shotInterval(p, game.attackBonus);
-    p.recoil = electric ? Arena.timing.emitterRecoil : Arena.timing.pistolRecoil;
+    p.recoil = weapon.kind === 'pistol' ? Arena.timing.pistolRecoil : Arena.timing.emitterRecoil;
+    if (distance(p, point) > 0.001) {
+      p.shotHeadingX = point.x - p.x;
+      p.shotHeadingY = point.y - p.y;
+    }
+    if (weapon.kind === 'fire' || weapon.kind === 'ice') {
+      Elements.launch(game, p, weapon.kind, point, e);
+      if (weapon.kind === 'fire') {
+        tone(205, 54, .18, 'triangle', .09);
+        tone(420, 100, .13, 'sawtooth', .021);
+      } else {
+        tone(1220, 660, .095, 'sine', .049);
+        tone(1730, 1180, .14, 'triangle', .026);
+      }
+      return;
+    }
     trace(p, point, weapon.kind);
     if (electric) {
       tone(680, 108, 0.18, 'sawtooth', 0.041);
@@ -1827,10 +1911,6 @@
     } else {
       tone(172, 45, 0.068, 'triangle', 0.11);
       tone(1150, 190, 0.025, 'square', 0.024);
-    }
-    if (distance(p, point) > 0.001) {
-      p.shotHeadingX = point.x - p.x;
-      p.shotHeadingY = point.y - p.y;
     }
     if (!e) return;
     const impactDelay = electric ? Arena.timing.dischargeTravel : Arena.timing.bulletTravel;
@@ -2098,6 +2178,7 @@
     if (game.sector) Hazards.step(game, dt, hurtPlayer, signalTrap);
     if (state !== 'play') return;
     for (const p of game.players) playerStep(p, dt);
+    Elements.step(game, dt, clock, strike);
     updateDrops(dt);
     for (let i = game.enemies.length - 1; i >= 0; i--) {
       const e = game.enemies[i];
@@ -2151,7 +2232,7 @@
       if (e.kind === 'rare') {
         const x = e.x,
           y = e.y;
-        if (RareCreatures.move(e, dt)) {
+        if (RareCreatures.move(e, e.wet > 0 ? dt : dt * Elements.slow(e))) {
           game.enemies.splice(i, 1);
           hud();
           announce('O RARO ESCAPOU', 1.2);
@@ -2203,7 +2284,7 @@
         }
       }
       const d = Math.max(0.01, distance(e, p)),
-        speed = e.speed * (e.wet > 0 ? (e.heavy ? 0.68 : 0.42) : 1);
+        speed = e.speed * Math.min(Elements.slow(e), e.wet > 0 ? (e.heavy ? 0.68 : 0.42) : 1);
       const oldX = e.x,
         oldY = e.y;
       const target = e.kind === 'runner' ? Encounters.ahead(p, clamp((d - 1.1) * 0.75, 0, 3.8)) : p;
@@ -2301,7 +2382,8 @@
         if (p.hp) readMovement(p);
       }
     } else if (ev.code === 'Escape' && !ev.repeat) {
-      if (state === 'help') closeHelp();
+      if (state === 'upgrade') el('backToKit')?.click();
+      else if (state === 'help') closeHelp();
       else if (state === 'pause') setState('play');
       else if (state === 'sector') mapRoom();
       else if (state === 'specimen') bookRoom(bookCategory, activeEntry.id);
